@@ -9,45 +9,41 @@ ns.DEFAULT_PROFILE_NAME = DEFAULT_PROFILE_NAME
 ns.PROFILE_SCOPE_GLOBAL = "global"
 ns.PROFILE_SCOPE_CHARACTER = "character"
 
-local function NewTextStyle(size, fontFile, flags, shadowEnabled)
+local function NewTextStyle(size, fontFile, flags)
   return {
     fontFile = fontFile or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",
     size = size or 12,
     flags = flags or "OUTLINE",
-    shadow = {
-      enabled = shadowEnabled == true,
-      color = ns.MakeColor(0, 0, 0, 1),
-      offsetX = 1,
-      offsetY = -1,
-    },
   }
 end
 
-local function NewCurveDefinition(points, curveType)
+local function NewCurveDefinition(points, curveType, inputMode, valueRangeMax)
   return {
     curveType = curveType or "Linear",
+    inputMode = inputMode == "VALUE" and "VALUE" or "PERCENT",
+    valueRangeMax = math.max(1, tonumber(valueRangeMax) or 100),
     points = ns.DeepCopy(points or {}),
   }
 end
 
 local defaultHealthCurvePoints = {
-  { x = 0.00, color = ns.MakeColor(0.92, 0.14, 0.14, 1) },
-  { x = 0.35, color = ns.MakeColor(0.95, 0.80, 0.18, 1) },
-  { x = 0.70, color = ns.MakeColor(0.20, 0.92, 0.36, 1) },
-  { x = 1.00, color = ns.MakeColor(0.12, 1.00, 0.18, 1) },
+  { value = 0, color = ns.MakeColor(0.92, 0.14, 0.14, 1) },
+  { value = 35, color = ns.MakeColor(0.95, 0.80, 0.18, 1) },
+  { value = 70, color = ns.MakeColor(0.20, 0.92, 0.36, 1) },
+  { value = 100, color = ns.MakeColor(0.12, 1.00, 0.18, 1) },
 }
 
 local defaultManaCurvePoints = {
-  { x = 0.00, color = ns.MakeColor(0.12, 0.34, 0.85, 1) },
-  { x = 0.40, color = ns.MakeColor(0.10, 0.62, 1.00, 1) },
-  { x = 0.80, color = ns.MakeColor(0.42, 0.86, 1.00, 1) },
-  { x = 1.00, color = ns.MakeColor(0.86, 0.96, 1.00, 1) },
+  { value = 0, color = ns.MakeColor(0.12, 0.34, 0.85, 1) },
+  { value = 40, color = ns.MakeColor(0.10, 0.62, 1.00, 1) },
+  { value = 80, color = ns.MakeColor(0.42, 0.86, 1.00, 1) },
+  { value = 100, color = ns.MakeColor(0.86, 0.96, 1.00, 1) },
 }
 
 function DB:NewPlayerPowerOverrideConfig()
   return {
     enabled = false,
-    textStyle = NewTextStyle(34, "Fonts\\FRIZQT__.TTF", "OUTLINE", false),
+    textStyle = NewTextStyle(34, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
     colorMode = "POWER",
     fixedColor = ns.MakeColor(0.12, 0.62, 1.00, 1),
     colorCurve = NewCurveDefinition(defaultManaCurvePoints, "Linear"),
@@ -113,12 +109,13 @@ function DB:NewDefaultProfile()
       fixedColor = ns.MakeColor(1, 1, 1, 1),
       colorCurve = NewCurveDefinition(defaultHealthCurvePoints, "Linear"),
       colorOverrides = {},
-      labelStyle = NewTextStyle(12, nil, "OUTLINE", true),
-      valueStyle = NewTextStyle(28, nil, "OUTLINE", true),
+      colorSpecOverrides = {},
+      labelStyle = NewTextStyle(12, nil, "OUTLINE"),
+      valueStyle = NewTextStyle(28, nil, "OUTLINE"),
     },
     player = {
-      hpText = NewTextStyle(44, "Fonts\\FRIZQT__.TTF", "OUTLINE", false),
-      powerText = NewTextStyle(34, "Fonts\\FRIZQT__.TTF", "OUTLINE", false),
+      hpText = NewTextStyle(44, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
+      powerText = NewTextStyle(34, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
       hpColorMode = "CLASS",
       hpFixedColor = ns.MakeColor(1, 1, 1, 1),
       hpCurve = NewCurveDefinition(defaultHealthCurvePoints, "Linear"),
@@ -126,10 +123,11 @@ function DB:NewDefaultProfile()
       powerFixedColor = ns.MakeColor(0.12, 0.62, 1.00, 1),
       powerCurve = NewCurveDefinition(defaultManaCurvePoints, "Linear"),
       powerOverrides = {},
+      powerSpecOverrides = {},
     },
     target = {
-      hpText = NewTextStyle(22, "Fonts\\FRIZQT__.TTF", "OUTLINE", false),
-      powerText = NewTextStyle(16, "Fonts\\FRIZQT__.TTF", "OUTLINE", false),
+      hpText = NewTextStyle(22, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
+      powerText = NewTextStyle(16, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
       hpColorMode = "REACTION",
       hpFixedColor = ns.MakeColor(1, 0, 0, 1),
       hpCurve = NewCurveDefinition(defaultHealthCurvePoints, "Linear"),
@@ -166,8 +164,8 @@ function DB:NewCharacterRoot()
         relativePoint = "CENTER",
         x = 0,
         y = 0,
-        width = 980,
-        height = 680,
+        width = 1100,
+        height = 700,
       },
       selectedPage = "general",
       importTargetScope = ns.PROFILE_SCOPE_CHARACTER,
@@ -177,7 +175,7 @@ function DB:NewCharacterRoot()
 end
 
 local function ApplyStyleMigration(size, fontFile)
-  return NewTextStyle(size, fontFile or "Fonts\\FRIZQT__.TTF", "OUTLINE", false)
+  return NewTextStyle(size, fontFile or "Fonts\\FRIZQT__.TTF", "OUTLINE")
 end
 
 local function MigratePowerSection(section)
@@ -217,6 +215,43 @@ local function NormalizePlayerPowerOverrides(profile)
   end
 end
 
+local function NormalizeSpecOverrides(specOverrides, factory)
+  if type(specOverrides) ~= "table" then
+    return
+  end
+
+  for token, overridesBySpec in pairs(specOverrides) do
+    if type(token) ~= "string" or type(overridesBySpec) ~= "table" then
+      specOverrides[token] = nil
+    else
+      local normalizedBySpec = {}
+      for specID, override in pairs(overridesBySpec) do
+        local normalizedSpecID = tostring(tonumber(specID) or ns.TrimString(specID))
+        if normalizedSpecID ~= "" then
+          if type(override) ~= "table" then
+            normalizedBySpec[normalizedSpecID] = factory()
+          else
+            ns.MergeDefaults(override, factory())
+            normalizedBySpec[normalizedSpecID] = override
+          end
+        end
+      end
+      specOverrides[token] = normalizedBySpec
+    end
+  end
+end
+
+local function NormalizePlayerPowerSpecOverrides(profile)
+  if type(profile) ~= "table" or type(profile.player) ~= "table" then
+    return
+  end
+
+  profile.player.powerSpecOverrides = profile.player.powerSpecOverrides or {}
+  NormalizeSpecOverrides(profile.player.powerSpecOverrides, function()
+    return DB:NewPlayerPowerOverrideConfig()
+  end)
+end
+
 local function NormalizeSecondaryColorOverrides(profile)
   if type(profile) ~= "table" or type(profile.secondary) ~= "table" then
     return
@@ -232,6 +267,32 @@ local function NormalizeSecondaryColorOverrides(profile)
       ns.MergeDefaults(override, DB:NewSecondaryColorOverrideConfig())
     end
   end
+end
+
+local function NormalizeSecondaryColorSpecOverrides(profile)
+  if type(profile) ~= "table" or type(profile.secondary) ~= "table" then
+    return
+  end
+
+  profile.secondary.colorSpecOverrides = profile.secondary.colorSpecOverrides or {}
+  NormalizeSpecOverrides(profile.secondary.colorSpecOverrides, function()
+    return DB:NewSecondaryColorOverrideConfig()
+  end)
+end
+
+local function NormalizeProfile(profile)
+  if type(profile) ~= "table" then
+    profile = DB:NewDefaultProfile()
+  end
+
+  ns.MergeDefaults(profile, DB:NewDefaultProfile())
+  MigratePowerSection(profile.player)
+  MigratePowerSection(profile.target)
+  NormalizePlayerPowerOverrides(profile)
+  NormalizePlayerPowerSpecOverrides(profile)
+  NormalizeSecondaryColorOverrides(profile)
+  NormalizeSecondaryColorSpecOverrides(profile)
+  return profile
 end
 
 function DB:ImportLegacyProfile(legacyProfile)
@@ -337,19 +398,11 @@ function DB:Initialize()
   ns.MergeDefaults(SimpleUnitTextCharDB, self:NewCharacterRoot())
 
   for _, profileName in ipairs(ns.SortedKeys(SimpleUnitTextDB.globalProfiles)) do
-    ns.MergeDefaults(SimpleUnitTextDB.globalProfiles[profileName], self:NewDefaultProfile())
-    MigratePowerSection(SimpleUnitTextDB.globalProfiles[profileName].player)
-    MigratePowerSection(SimpleUnitTextDB.globalProfiles[profileName].target)
-    NormalizePlayerPowerOverrides(SimpleUnitTextDB.globalProfiles[profileName])
-    NormalizeSecondaryColorOverrides(SimpleUnitTextDB.globalProfiles[profileName])
+    NormalizeProfile(SimpleUnitTextDB.globalProfiles[profileName])
   end
 
   for _, profileName in ipairs(ns.SortedKeys(SimpleUnitTextCharDB.charProfiles)) do
-    ns.MergeDefaults(SimpleUnitTextCharDB.charProfiles[profileName], self:NewDefaultProfile())
-    MigratePowerSection(SimpleUnitTextCharDB.charProfiles[profileName].player)
-    MigratePowerSection(SimpleUnitTextCharDB.charProfiles[profileName].target)
-    NormalizePlayerPowerOverrides(SimpleUnitTextCharDB.charProfiles[profileName])
-    NormalizeSecondaryColorOverrides(SimpleUnitTextCharDB.charProfiles[profileName])
+    NormalizeProfile(SimpleUnitTextCharDB.charProfiles[profileName])
   end
 
   local globalProfileName = SimpleUnitTextCharDB.globalProfile
@@ -487,7 +540,7 @@ function DB:GetProfile(scope, profileName)
   if type(container[profileName]) ~= "table" then
     container[profileName] = self:NewDefaultProfile()
   end
-  ns.MergeDefaults(container[profileName], self:NewDefaultProfile())
+  NormalizeProfile(container[profileName])
   return container[profileName]
 end
 
@@ -517,7 +570,7 @@ function DB:CreateProfile(scope, profileName, sourceProfile)
     container[profileName] = self:NewDefaultProfile()
   end
 
-  ns.MergeDefaults(container[profileName], self:NewDefaultProfile())
+  NormalizeProfile(container[profileName])
   return container[profileName]
 end
 
@@ -530,7 +583,7 @@ function DB:SetProfile(scope, profileName, profile)
 
   local container = self:GetProfileContainer(scope)
   container[profileName] = ns.DeepCopy(profile or self:NewDefaultProfile())
-  ns.MergeDefaults(container[profileName], self:NewDefaultProfile())
+  NormalizeProfile(container[profileName])
   return container[profileName]
 end
 

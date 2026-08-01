@@ -1,13 +1,14 @@
-## Interface: 120000
+## Interface: 120100, 120007
 ## Title: SimpleUnitText
-## Notes: Lightweight text-only unit HUD (Midnight-safe)
+## Notes: Lightweight text-only unit HUD
 ## Author: SimpleUnitText
-## Version: 0.1.1
+## Version: 12.1.0
 ## X-Curse-Project-ID: 1547350
 ## SavedVariables: SimpleUnitTextDB
 ## SavedVariablesPerCharacter: SimpleUnitTextCharDB
 
 SimpleUnitText.lua
+SimpleUnitText_UITheme.lua
 SimpleUnitText_DB.lua
 SimpleUnitText_Anchors.lua
 SimpleUnitText_Curves.lua

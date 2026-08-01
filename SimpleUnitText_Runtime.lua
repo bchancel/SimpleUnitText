@@ -8,6 +8,7 @@ local resourceEntries = {
   { key = "COMBO_POINTS", label = "Combo Points" },
   { key = "HOLY_POWER", label = "Holy Power" },
   { key = "CHI", label = "Chi" },
+  { key = "SOUL_FRAGMENTS", label = "Soul Fragments" },
   { key = "SOUL_SHARDS", label = "Soul Shards" },
 }
 
@@ -39,6 +40,22 @@ local resourceDefinitions = {
     allowedClasses = {
       MONK = true,
     },
+    allowedSpecIDs = {
+      [269] = true,
+    },
+  },
+  SOUL_FRAGMENTS = {
+    label = "Soul Fragments",
+    powerToken = "SOUL_FRAGMENTS",
+    defaultMax = 6,
+    allowedClasses = {
+      DEMONHUNTER = true,
+    },
+    allowedSpecIDs = {
+      [581] = true,
+      [1480] = true,
+    },
+    useLiveAutoMax = true,
   },
   SOUL_SHARDS = {
     label = "Soul Shards",
@@ -74,6 +91,29 @@ secondaryFrame.bg = secondaryFrame:CreateTexture(nil, "BACKGROUND")
 secondaryFrame.bg:SetAllPoints(true)
 secondaryFrame.bg:SetColorTexture(0, 0, 0, 0)
 
+local function CreatePlacementOutline(frame, labelText)
+  local outline = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+  outline:SetAllPoints(true)
+  outline:SetBackdrop({
+    bgFile = "Interface\\Buttons\\WHITE8x8",
+    edgeFile = "Interface\\Buttons\\WHITE8x8",
+    edgeSize = 2,
+  })
+  outline:SetBackdropColor(0, 0, 0, 0)
+  outline:SetBackdropBorderColor(0.34, 0.86, 0.56, 0.95)
+  outline:SetFrameLevel(frame:GetFrameLevel() + 20)
+
+  outline.label = outline:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  outline.label:SetPoint("TOPLEFT", 7, -6)
+  outline.label:SetText(labelText)
+  outline.label:SetTextColor(0.34, 0.86, 0.56, 1)
+  outline:Hide()
+  return outline
+end
+
+parent.placementOutline = CreatePlacementOutline(parent, "MAIN HUD - DRAG")
+secondaryFrame.placementOutline = CreatePlacementOutline(secondaryFrame, "SECONDARY - DRAG")
+
 local pHP = playerBlock:CreateFontString(nil, "OVERLAY")
 local pPow = playerBlock:CreateFontString(nil, "OVERLAY")
 local tHP = targetBlock:CreateFontString(nil, "OVERLAY")
@@ -91,12 +131,17 @@ local compiledState = {
   playerHpCurve = nil,
   playerPowerCurve = nil,
   playerPowerOverrideCurves = {},
+  playerPowerSpecOverrideCurves = {},
   targetHpCurve = nil,
   targetPowerCurve = nil,
   secondaryValueCurve = nil,
+  secondaryRatioCurve = nil,
   secondaryColorCurve = nil,
   secondaryColorOverrideCurves = {},
+  secondaryColorSpecOverrideCurves = {},
 }
+
+local DEFAULT_SECONDARY_MAX_VALUE = 5
 
 local function ApplyTextStyle(fontString, style)
   if not fontString or type(style) ~= "table" then
@@ -104,16 +149,8 @@ local function ApplyTextStyle(fontString, style)
   end
 
   fontString:SetFont(style.fontFile or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", tonumber(style.size) or 12, style.flags or "")
-
-  local shadow = style.shadow or {}
-  if shadow.enabled == true then
-    local color = shadow.color or ns.MakeColor(0, 0, 0, 1)
-    fontString:SetShadowOffset(tonumber(shadow.offsetX) or 1, tonumber(shadow.offsetY) or -1)
-    fontString:SetShadowColor(color.r or 0, color.g or 0, color.b or 0, color.a == nil and 1 or color.a)
-  else
-    fontString:SetShadowOffset(0, 0)
-    fontString:SetShadowColor(0, 0, 0, 0)
-  end
+  fontString:SetShadowOffset(0, 0)
+  fontString:SetShadowColor(0, 0, 0, 0)
 end
 
 local function SetMovableState(frame, locked, anchorTable)
@@ -139,8 +176,34 @@ local function SetMovableState(frame, locked, anchorTable)
   end)
 end
 
+local function IsConfigWindowOpen()
+  local configWindow = ns.ui and ns.ui.ConfigWindow
+  return configWindow ~= nil and configWindow.IsOpen ~= nil and configWindow:IsOpen() == true
+end
+
 local function GetScaleTo100()
   return CurveConstants and CurveConstants.ScaleTo100 or nil
+end
+
+local function GetPlayerSpecializationID()
+  if not GetSpecialization or not GetSpecializationInfo then
+    return nil
+  end
+
+  local specializationIndex = GetSpecialization()
+  if not specializationIndex then
+    return nil
+  end
+
+  return GetSpecializationInfo(specializationIndex)
+end
+
+local function GetSpecKey(specID)
+  if specID == nil then
+    return nil
+  end
+
+  return tostring(specID)
 end
 
 local function GetClassRGB(unit)
@@ -152,12 +215,48 @@ local function GetClassRGB(unit)
   return 1, 1, 1
 end
 
+local function ExtractColorChannels(color)
+  if type(color) ~= "table" then
+    return nil
+  end
+
+  if type(color.GetRGBA) == "function" then
+    local ok, r, g, b, a = pcall(color.GetRGBA, color)
+    if ok and type(r) == "number" and type(g) == "number" and type(b) == "number" then
+      return r, g, b, a
+    end
+  end
+
+  if type(color.GetRGB) == "function" then
+    local ok, r, g, b = pcall(color.GetRGB, color)
+    if ok and type(r) == "number" and type(g) == "number" and type(b) == "number" then
+      return r, g, b, 1
+    end
+  end
+
+  if type(color.r) == "number" and type(color.g) == "number" and type(color.b) == "number" then
+    return color.r, color.g, color.b, color.a
+  end
+
+  for _, nestedColor in pairs(color) do
+    local r, g, b, a = ExtractColorChannels(nestedColor)
+    if r and g and b then
+      return r, g, b, a
+    end
+  end
+
+  return nil
+end
+
 local function GetPowerRGBForToken(powerToken, fallbackR, fallbackG, fallbackB)
   local color = powerToken and PowerBarColor and PowerBarColor[powerToken]
   if color then
-    return color.r, color.g, color.b
+    local r, g, b = ExtractColorChannels(color)
+    if r and g and b then
+      return r, g, b
+    end
   end
-  if fallbackR and fallbackG and fallbackB then
+  if fallbackR ~= nil and fallbackG ~= nil and fallbackB ~= nil then
     return fallbackR, fallbackG, fallbackB
   end
   return 0.12, 0.62, 1.00
@@ -169,6 +268,76 @@ local function GetPowerRGBForUnit(unit)
     return GetPowerRGBForToken(powerToken, r, g, b)
   end
   return 0.12, 0.62, 1.00
+end
+
+local function GetSoulFragmentsVengeanceValue()
+  if not (C_Spell and C_Spell.GetSpellCastCount) then
+    return nil, nil
+  end
+
+  return C_Spell.GetSpellCastCount(228477) or 0, 6
+end
+
+local function GetSoulFragmentsDevourerValue()
+  if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then
+    return nil, nil
+  end
+
+  local auraData = C_UnitAuras.GetPlayerAuraBySpellID(1225789) or C_UnitAuras.GetPlayerAuraBySpellID(1227702)
+  local current = auraData and auraData.applications or 0
+  local hasSoulGlutton = C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(1247534)
+  local max = hasSoulGlutton and 35 or 50
+  return current, max
+end
+
+local function GetSecondaryResourceValue(resourceDefinition)
+  if not resourceDefinition then
+    return nil, nil
+  end
+
+  if resourceDefinition.powerToken ~= "SOUL_FRAGMENTS" then
+    return nil, nil
+  end
+
+  local specID = GetPlayerSpecializationID()
+  if specID == 581 then
+    return GetSoulFragmentsVengeanceValue()
+  elseif specID == 1480 then
+    return GetSoulFragmentsDevourerValue()
+  end
+
+  return nil, nil
+end
+
+local function EvaluateDiscreteCurveValue(curve, current)
+  if not (curve and curve.Evaluate and current ~= nil) then
+    return nil
+  end
+
+  local ok, value = pcall(curve.Evaluate, curve, current)
+  if ok then
+    return value
+  end
+
+  return nil
+end
+
+local function SafeSetColorFromCurrentMax(fontString, colorCurve, ratioCurve, current)
+  if not (colorCurve and colorCurve.Evaluate and ratioCurve and ratioCurve.Evaluate and current ~= nil) then
+    return false
+  end
+
+  local ok, color = pcall(function()
+    local ratio = ratioCurve.Evaluate(ratioCurve, current)
+    return colorCurve.Evaluate(colorCurve, ratio)
+  end)
+  if not ok or not color or not color.GetRGBA then
+    return false
+  end
+
+  local r, g, b, a = color:GetRGBA()
+  ns.SafeSetTextColor(fontString, r, g, b, a)
+  return true
 end
 
 local function GetTargetHPFallbackColor()
@@ -185,9 +354,55 @@ local function GetTargetHPFallbackColor()
   return 1, 0, 0
 end
 
+local function GetActiveSpecOverride(overridesByToken, token, specID)
+  if type(overridesByToken) ~= "table" or type(token) ~= "string" then
+    return nil
+  end
+
+  local overridesBySpec = overridesByToken[token]
+  if type(overridesBySpec) ~= "table" then
+    return nil
+  end
+
+  local specKey = GetSpecKey(specID)
+  if not specKey then
+    return nil
+  end
+
+  local override = overridesBySpec[specKey] or overridesBySpec[specID]
+  if type(override) == "table" and override.enabled == true then
+    return override
+  end
+
+  return nil
+end
+
+local function GetCompiledSpecCurve(curvesByToken, token, specID)
+  if type(curvesByToken) ~= "table" or type(token) ~= "string" then
+    return nil
+  end
+
+  local overridesBySpec = curvesByToken[token]
+  if type(overridesBySpec) ~= "table" then
+    return nil
+  end
+
+  local specKey = GetSpecKey(specID)
+  if not specKey then
+    return nil
+  end
+
+  return overridesBySpec[specKey] or overridesBySpec[specID]
+end
+
 local function GetActivePlayerPowerOverride(profile, powerToken)
   if type(profile) ~= "table" or type(profile.player) ~= "table" then
     return nil
+  end
+
+  local specOverride = GetActiveSpecOverride(profile.player.powerSpecOverrides, powerToken, GetPlayerSpecializationID())
+  if specOverride then
+    return specOverride
   end
 
   local overrides = profile.player.powerOverrides
@@ -205,6 +420,7 @@ end
 
 local function GetPlayerPowerPresentation(profile, powerToken)
   local player = profile.player or {}
+  local specID = GetPlayerSpecializationID()
   local override = GetActivePlayerPowerOverride(profile, powerToken)
   if override then
     return (
@@ -214,7 +430,9 @@ local function GetPlayerPowerPresentation(profile, powerToken)
     ), (
       override.fixedColor or player.powerFixedColor
     ), (
-      compiledState.playerPowerOverrideCurves[powerToken] or compiledState.playerPowerCurve
+      GetCompiledSpecCurve(compiledState.playerPowerSpecOverrideCurves, powerToken, specID)
+        or compiledState.playerPowerOverrideCurves[powerToken]
+        or compiledState.playerPowerCurve
     )
   end
 
@@ -240,6 +458,11 @@ local function GetActiveSecondaryColorOverride(profile, resourceMode)
     return nil
   end
 
+  local specOverride = GetActiveSpecOverride(profile.secondary.colorSpecOverrides, resourceMode, GetPlayerSpecializationID())
+  if specOverride then
+    return specOverride
+  end
+
   local overrides = profile.secondary.colorOverrides
   if type(overrides) ~= "table" or type(resourceMode) ~= "string" then
     return nil
@@ -255,6 +478,7 @@ end
 
 local function GetSecondaryColorPresentation(profile, resourceMode)
   local secondary = profile.secondary or {}
+  local specID = GetPlayerSpecializationID()
   local override = GetActiveSecondaryColorOverride(profile, resourceMode)
   if override then
     return (
@@ -262,7 +486,9 @@ local function GetSecondaryColorPresentation(profile, resourceMode)
     ), (
       override.fixedColor or secondary.fixedColor
     ), (
-      compiledState.secondaryColorOverrideCurves[resourceMode] or compiledState.secondaryColorCurve
+      GetCompiledSpecCurve(compiledState.secondaryColorSpecOverrideCurves, resourceMode, specID)
+        or compiledState.secondaryColorOverrideCurves[resourceMode]
+        or compiledState.secondaryColorCurve
     )
   end
 
@@ -327,12 +553,19 @@ end
 
 local function ResolveAutoResource()
   local playerClass = select(2, UnitClass("player"))
+  local specID = GetPlayerSpecializationID()
   if playerClass == "ROGUE" or playerClass == "DRUID" then
     return "COMBO_POINTS"
   elseif playerClass == "PALADIN" then
     return "HOLY_POWER"
   elseif playerClass == "MONK" then
-    return "CHI"
+    if specID == 269 then
+      return "CHI"
+    end
+  elseif playerClass == "DEMONHUNTER" then
+    if specID == 581 or specID == 1480 then
+      return "SOUL_FRAGMENTS"
+    end
   elseif playerClass == "WARLOCK" then
     return "SOUL_SHARDS"
   end
@@ -350,6 +583,38 @@ local function ResolveSecondaryResource(profile)
   return resourceDefinitions[mode], mode
 end
 
+local function IsSecondaryResourceSpecAllowed(resourceDefinition)
+  local allowedSpecIDs = resourceDefinition and resourceDefinition.allowedSpecIDs
+  if not allowedSpecIDs then
+    return true
+  end
+
+  local specID = GetPlayerSpecializationID()
+  if not specID then
+    return false
+  end
+
+  return allowedSpecIDs[specID] == true
+end
+
+local function GetSecondaryDisplayMax(profile, resourceDefinition)
+  local configuredMax = tonumber(profile.secondary.maxValue)
+  if profile.secondary.resourceMode == "AUTO" and resourceDefinition then
+    if resourceDefinition.useLiveAutoMax == true then
+      local _, liveMax = GetSecondaryResourceValue(resourceDefinition)
+      if liveMax and liveMax > 0 then
+        return liveMax
+      end
+    end
+
+    if configuredMax == nil or configuredMax == DEFAULT_SECONDARY_MAX_VALUE or configuredMax == tonumber(resourceDefinition.defaultMax) then
+      return tonumber(resourceDefinition.defaultMax) or DEFAULT_SECONDARY_MAX_VALUE
+    end
+  end
+
+  return configuredMax or tonumber(resourceDefinition and resourceDefinition.defaultMax) or DEFAULT_SECONDARY_MAX_VALUE
+end
+
 local function IsSecondaryResourceRelevant(profile, resourceDefinition, mode)
   if not resourceDefinition then
     return false
@@ -362,6 +627,10 @@ local function IsSecondaryResourceRelevant(profile, resourceDefinition, mode)
   local playerClass = select(2, UnitClass("player"))
   local allowedClasses = resourceDefinition.allowedClasses
   if allowedClasses and not allowedClasses[playerClass] then
+    return false
+  end
+
+  if not IsSecondaryResourceSpecAllowed(resourceDefinition) then
     return false
   end
 
@@ -394,6 +663,16 @@ local function SetSecondaryValueText(profile)
   local shouldShow, resourceDefinition = ShouldShowSecondary(profile)
   if not shouldShow or not resourceDefinition then
     secondaryValue:SetText("")
+    return
+  end
+
+  local current, max = GetSecondaryResourceValue(resourceDefinition)
+  if current ~= nil then
+    local value = EvaluateDiscreteCurveValue(compiledState.secondaryValueCurve, current)
+    if value == nil then
+      value = current
+    end
+    ns.SafeSetFormattedText(secondaryValue, "%.0f", value)
     return
   end
 
@@ -468,21 +747,26 @@ function Addon:UpdateColors()
     ns.SafeSetTextColor(tPow, 0.70, 0.70, 0.70, 1)
   end
 
-  local showSecondary, secondaryResourceDefinition, secondaryResourceMode = ShouldShowSecondary(profile)
+  local showSecondary, secondaryResourceDefinition = ShouldShowSecondary(profile)
   local secondaryColorMode, secondaryFixedColor, secondaryColorCurve = GetSecondaryColorPresentation(profile, secondaryResourceMode)
   if secondaryColorMode == "CURVE" and secondaryColorCurve and showSecondary == true and secondaryResourceDefinition then
-    local powerType = Enum and Enum.PowerType and Enum.PowerType[secondaryResourceDefinition.enumKey]
     local appliedCurveColor = false
-    if powerType then
-      appliedCurveColor = SafeSetColorFromCurve(
-        secondaryValue,
-        secondaryColorCurve,
-        UnitPowerPercent,
-        "player",
-        powerType,
-        false,
-        secondaryColorCurve
-      )
+    local current, max = GetSecondaryResourceValue(secondaryResourceDefinition)
+    if current ~= nil then
+      appliedCurveColor = SafeSetColorFromCurrentMax(secondaryValue, secondaryColorCurve, compiledState.secondaryRatioCurve, current)
+    else
+      local powerType = Enum and Enum.PowerType and secondaryResourceDefinition.enumKey and Enum.PowerType[secondaryResourceDefinition.enumKey]
+      if powerType then
+        appliedCurveColor = SafeSetColorFromCurve(
+          secondaryValue,
+          secondaryColorCurve,
+          UnitPowerPercent,
+          "player",
+          powerType,
+          false,
+          secondaryColorCurve
+        )
+      end
     end
 
     if not appliedCurveColor then
@@ -535,11 +819,18 @@ function Addon:UpdateDisplay()
     tPow:SetText("")
   end
 
-  local showSecondary, secondaryResourceDefinition = ShouldShowSecondary(profile)
-  secondaryLabel:SetText(profile.secondary.showLabel and ((secondaryResourceDefinition and secondaryResourceDefinition.label) or "Secondary") or "")
-  secondaryFrame:SetShown(showSecondary == true)
+  local showSecondary, secondaryResourceDefinition, secondaryResourceMode = ShouldShowSecondary(profile)
+  local previewSecondary = IsConfigWindowOpen() and profile.secondary.locked ~= true
+  if showSecondary == true then
+    secondaryLabel:SetText(profile.secondary.showLabel and ((secondaryResourceDefinition and secondaryResourceDefinition.label) or "Secondary") or "")
+  else
+    secondaryLabel:SetText("")
+  end
+  secondaryFrame:SetShown(showSecondary == true or previewSecondary)
   if showSecondary == true then
     SetSecondaryValueText(profile)
+  elseif previewSecondary then
+    secondaryValue:SetText("Secondary")
   else
     secondaryValue:SetText("")
   end
@@ -553,36 +844,80 @@ function Addon:ApplySettings()
   compiledState.playerHpCurve = ns.Curves.BuildColorCurve(profile.player.hpCurve)
   compiledState.playerPowerCurve = ns.Curves.BuildColorCurve(profile.player.powerCurve)
   compiledState.playerPowerOverrideCurves = {}
+  compiledState.playerPowerSpecOverrideCurves = {}
   for powerToken, override in pairs(profile.player.powerOverrides or {}) do
     if type(override) == "table" then
       compiledState.playerPowerOverrideCurves[powerToken] = ns.Curves.BuildColorCurve(override.colorCurve)
+    end
+  end
+  for powerToken, overridesBySpec in pairs(profile.player.powerSpecOverrides or {}) do
+    if type(overridesBySpec) == "table" then
+      compiledState.playerPowerSpecOverrideCurves[powerToken] = {}
+      for specID, override in pairs(overridesBySpec) do
+        if type(override) == "table" then
+          compiledState.playerPowerSpecOverrideCurves[powerToken][GetSpecKey(specID) or specID] = ns.Curves.BuildColorCurve(override.colorCurve)
+        end
+      end
     end
   end
   compiledState.targetHpCurve = ns.Curves.BuildColorCurve(profile.target.hpCurve)
   compiledState.targetPowerCurve = ns.Curves.BuildColorCurve(profile.target.powerCurve)
   compiledState.secondaryColorCurve = ns.Curves.BuildColorCurve(profile.secondary.colorCurve)
   compiledState.secondaryColorOverrideCurves = {}
+  compiledState.secondaryColorSpecOverrideCurves = {}
   for resourceMode, override in pairs(profile.secondary.colorOverrides or {}) do
     if type(override) == "table" then
       compiledState.secondaryColorOverrideCurves[resourceMode] = ns.Curves.BuildColorCurve(override.colorCurve)
     end
   end
+  for resourceMode, overridesBySpec in pairs(profile.secondary.colorSpecOverrides or {}) do
+    if type(overridesBySpec) == "table" then
+      compiledState.secondaryColorSpecOverrideCurves[resourceMode] = {}
+      for specID, override in pairs(overridesBySpec) do
+        if type(override) == "table" then
+          local specKey = GetSpecKey(specID) or specID
+          compiledState.secondaryColorSpecOverrideCurves[resourceMode][specKey] = ns.Curves.BuildColorCurve(override.colorCurve)
+        end
+      end
+    end
+  end
 
-  local secondaryResource = ResolveSecondaryResource(profile)
-  if secondaryResource then
-    compiledState.secondaryValueCurve = ns.Curves.GetDiscreteValueCurve(tonumber(profile.secondary.maxValue) or secondaryResource.defaultMax or 5)
+  local secondaryResourceDefinition = ResolveSecondaryResource(profile)
+  if secondaryResourceDefinition then
+    local displayMax = GetSecondaryDisplayMax(profile, secondaryResourceDefinition)
+    if secondaryResourceDefinition.powerToken == "SOUL_FRAGMENTS" then
+      compiledState.secondaryValueCurve = ns.Curves.GetAbsoluteDiscreteValueCurve(displayMax)
+      compiledState.secondaryRatioCurve = ns.Curves.GetAbsoluteRatioCurve(displayMax)
+    else
+      compiledState.secondaryValueCurve = ns.Curves.GetDiscreteValueCurve(displayMax)
+      compiledState.secondaryRatioCurve = nil
+    end
   else
     compiledState.secondaryValueCurve = nil
+    compiledState.secondaryRatioCurve = nil
   end
 
   parent:SetSize(profile.mainFrame.width or 520, profile.mainFrame.height or 160)
   ns.Anchors.Apply(parent, profile.mainFrame)
-  parent.bg:SetColorTexture(0, 0, 0, profile.mainFrame.bgAlpha or 0)
+  local configOpen = IsConfigWindowOpen()
+  local mainBackgroundAlpha = profile.mainFrame.bgAlpha or 0
+  local showMainPlacement = configOpen and profile.mainFrame.locked ~= true
+  if showMainPlacement then
+    mainBackgroundAlpha = math.max(mainBackgroundAlpha, 0.24)
+  end
+  parent.bg:SetColorTexture(0, 0, 0, mainBackgroundAlpha)
+  parent.placementOutline:SetShown(showMainPlacement)
   SetMovableState(parent, profile.mainFrame.locked == true, profile.mainFrame)
 
   secondaryFrame:SetSize(profile.secondary.width or 180, profile.secondary.height or 78)
   ns.Anchors.Apply(secondaryFrame, profile.secondary)
-  secondaryFrame.bg:SetColorTexture(0, 0, 0, profile.secondary.bgAlpha or 0)
+  local secondaryBackgroundAlpha = profile.secondary.bgAlpha or 0
+  local showSecondaryPlacement = configOpen and profile.secondary.locked ~= true
+  if showSecondaryPlacement then
+    secondaryBackgroundAlpha = math.max(secondaryBackgroundAlpha, 0.24)
+  end
+  secondaryFrame.bg:SetColorTexture(0, 0, 0, secondaryBackgroundAlpha)
+  secondaryFrame.placementOutline:SetShown(showSecondaryPlacement)
   SetMovableState(secondaryFrame, profile.secondary.locked == true, profile.secondary)
 
   ApplyTextStyle(pHP, profile.player.hpText)
@@ -679,9 +1014,15 @@ parent:RegisterEvent("UNIT_DISPLAYPOWER")
 parent:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 parent:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
 parent:RegisterEvent("UNIT_POWER_POINT_CHARGE")
+parent:RegisterEvent("SPELLS_CHANGED")
 
 parent:SetScript("OnEvent", function(_, event, unit)
-  if event == "PLAYER_ENTERING_WORLD" then
+  if event == "PLAYER_ENTERING_WORLD"
+    or event == "SPELLS_CHANGED"
+    or event == "UPDATE_SHAPESHIFT_FORM"
+    or event == "PLAYER_SPECIALIZATION_CHANGED"
+    or (event == "UNIT_DISPLAYPOWER" and unit == "player")
+  then
     Addon:ApplySettings()
     return
   end
