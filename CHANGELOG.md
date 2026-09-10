@@ -1,5 +1,10 @@
 # Changelog
 
+## v12.1.1
+
+- Fixed an error when targeting units whose class or resource data is restricted.
+- Updated target health and power colors to use Secret-safe color curves.
+
 ## v12.1.0
 
 - Update UI

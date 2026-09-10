@@ -134,6 +134,9 @@ local compiledState = {
   playerPowerSpecOverrideCurves = {},
   targetHpCurve = nil,
   targetPowerCurve = nil,
+  classColorCurve = nil,
+  reactionColorCurve = nil,
+  powerTypeColorCurve = nil,
   secondaryValueCurve = nil,
   secondaryRatioCurve = nil,
   secondaryColorCurve = nil,
@@ -270,6 +273,48 @@ local function GetPowerRGBForUnit(unit)
   return 0.12, 0.62, 1.00
 end
 
+local function BuildClassColorCurve()
+  if not (GetNumClasses and GetClassInfo and RAID_CLASS_COLORS) then
+    return nil
+  end
+
+  local points = {}
+  for classIndex = 1, GetNumClasses() do
+    local _, classToken, classID = GetClassInfo(classIndex)
+    local color = classToken and RAID_CLASS_COLORS[classToken]
+    if classID and color then
+      points[#points + 1] = { value = classID, color = color }
+    end
+  end
+
+  return ns.Curves.BuildDiscreteColorCurve(points)
+end
+
+local function BuildReactionColorCurve()
+  local points = {}
+  for reaction = 1, 8 do
+    local color = FACTION_BAR_COLORS and FACTION_BAR_COLORS[reaction]
+    if color then
+      points[#points + 1] = { value = reaction, color = color }
+    end
+  end
+
+  return ns.Curves.BuildDiscreteColorCurve(points)
+end
+
+local function BuildPowerTypeColorCurve()
+  local points = {}
+  for powerType, color in pairs(PowerBarColor or {}) do
+    if type(powerType) == "number" and type(color) == "table"
+      and type(color.r) == "number" and type(color.g) == "number" and type(color.b) == "number"
+    then
+      points[#points + 1] = { value = powerType, color = color }
+    end
+  end
+
+  return ns.Curves.BuildDiscreteColorCurve(points)
+end
+
 local function GetSoulFragmentsVengeanceValue()
   if not (C_Spell and C_Spell.GetSpellCastCount) then
     return nil, nil
@@ -340,18 +385,46 @@ local function SafeSetColorFromCurrentMax(fontString, colorCurve, ratioCurve, cu
   return true
 end
 
-local function GetTargetHPFallbackColor()
+local function SafeSetColorFromCurveValue(fontString, curve, value)
+  if not (curve and curve.Evaluate) then
+    return false
+  end
+
+  local ok, color = pcall(curve.Evaluate, curve, value)
+  if not ok or not color or not color.GetRGBA then
+    return false
+  end
+
+  local r, g, b, a = color:GetRGBA()
+  return ns.SafeSetTextColor(fontString, r, g, b, a)
+end
+
+local function SetTargetHPFallbackColor(fontString)
   if UnitIsPlayer("target") then
-    return GetClassRGB("target")
+    local _, _, classID = UnitClass("target")
+    if not SafeSetColorFromCurveValue(fontString, compiledState.classColorCurve, classID) then
+      ns.SafeSetTextColor(fontString, 1, 1, 1, 1)
+    end
+    return
   end
 
   local reaction = UnitReaction("target", "player")
-  local reactionColor = reaction and FACTION_BAR_COLORS and FACTION_BAR_COLORS[reaction]
-  if reactionColor then
-    return reactionColor.r, reactionColor.g, reactionColor.b
+  if not SafeSetColorFromCurveValue(fontString, compiledState.reactionColorCurve, reaction) then
+    ns.SafeSetTextColor(fontString, 1, 0, 0, 1)
+  end
+end
+
+local function SetTargetPowerFallbackColor(fontString)
+  local ok, powerType, _, r, g, b = pcall(UnitPowerType, "target")
+  if ok and SafeSetColorFromCurveValue(fontString, compiledState.powerTypeColorCurve, powerType) then
+    return
   end
 
-  return 1, 0, 0
+  if ok and ns.SafeSetTextColor(fontString, r, g, b, 1) then
+    return
+  end
+
+  ns.SafeSetTextColor(fontString, 0.12, 0.62, 1.00, 1)
 end
 
 local function GetActiveSpecOverride(overridesByToken, token, specID)
@@ -538,6 +611,16 @@ local function SetPowerText(fontString, unit)
   end
 
   local powerType, powerToken = UnitPowerType(unit)
+  if unit ~= "player" and UnitPowerPercent then
+    local scaleTo100 = GetScaleTo100()
+    if scaleTo100 then
+      ns.SafeSetFormattedText(fontString, "%.0f", UnitPowerPercent(unit, powerType, false, scaleTo100))
+      return
+    end
+    ns.SafeSetFormattedText(fontString, "%.0f", UnitPowerPercent(unit, powerType, false))
+    return
+  end
+
   if powerToken == "MANA" and UnitPowerPercent then
     local scaleTo100 = GetScaleTo100()
     if scaleTo100 then
@@ -730,17 +813,17 @@ function Addon:UpdateColors()
       local color = profile.target.hpFixedColor
       ns.SafeSetTextColor(tHP, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
     else
-      ns.SafeSetTextColor(tHP, GetTargetHPFallbackColor())
+      SetTargetHPFallbackColor(tHP)
     end
 
-    local targetPowerType, targetPowerToken = UnitPowerType("target")
-    if profile.target.powerColorMode == "CURVE" and compiledState.targetPowerCurve and targetPowerType ~= nil then
+    local targetPowerType = UnitPowerType("target")
+    if profile.target.powerColorMode == "CURVE" and compiledState.targetPowerCurve then
       SafeSetColorFromCurve(tPow, compiledState.targetPowerCurve, UnitPowerPercent, "target", targetPowerType, false, compiledState.targetPowerCurve)
     elseif profile.target.powerColorMode == "FIXED" then
       local color = profile.target.powerFixedColor
       ns.SafeSetTextColor(tPow, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
     else
-      ns.SafeSetTextColor(tPow, GetPowerRGBForUnit("target"))
+      SetTargetPowerFallbackColor(tPow)
     end
   else
     ns.SafeSetTextColor(tHP, 1, 0, 0, 1)
@@ -862,6 +945,9 @@ function Addon:ApplySettings()
   end
   compiledState.targetHpCurve = ns.Curves.BuildColorCurve(profile.target.hpCurve)
   compiledState.targetPowerCurve = ns.Curves.BuildColorCurve(profile.target.powerCurve)
+  compiledState.classColorCurve = BuildClassColorCurve()
+  compiledState.reactionColorCurve = BuildReactionColorCurve()
+  compiledState.powerTypeColorCurve = BuildPowerTypeColorCurve()
   compiledState.secondaryColorCurve = ns.Curves.BuildColorCurve(profile.secondary.colorCurve)
   compiledState.secondaryColorOverrideCurves = {}
   compiledState.secondaryColorSpecOverrideCurves = {}

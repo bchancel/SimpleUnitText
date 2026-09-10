@@ -121,6 +121,47 @@ function Curves.BuildColorCurve(definition)
   return curve
 end
 
+function Curves.BuildDiscreteColorCurve(points)
+  if not (C_CurveUtil and C_CurveUtil.CreateColorCurve) or type(points) ~= "table" then
+    return nil
+  end
+
+  local normalized = {}
+  for _, point in ipairs(points) do
+    local value = tonumber(point and point.value)
+    local color = point and point.color
+    if value ~= nil and type(color) == "table"
+      and type(color.r) == "number" and type(color.g) == "number" and type(color.b) == "number"
+    then
+      normalized[#normalized + 1] = {
+        value = value,
+        color = color,
+      }
+    end
+  end
+
+  if #normalized == 0 then
+    return nil
+  end
+
+  table.sort(normalized, function(left, right)
+    return left.value < right.value
+  end)
+
+  local curve = C_CurveUtil.CreateColorCurve()
+  local enumType = GetEnumCurveType("Step")
+  if enumType and curve.SetType then
+    curve:SetType(enumType)
+  end
+
+  for _, point in ipairs(normalized) do
+    local color = point.color
+    curve:AddPoint(point.value, CreateColor(color.r, color.g, color.b, color.a == nil and 1 or color.a))
+  end
+
+  return curve
+end
+
 function Curves.EvaluatePreview(definition, x)
   local curve = Curves.BuildColorCurve(definition)
   if not curve or not curve.Evaluate then
