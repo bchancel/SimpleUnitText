@@ -540,12 +540,19 @@ function DB:GetProfile(scope, profileName)
   if type(container[profileName]) ~= "table" then
     container[profileName] = self:NewDefaultProfile()
   end
-  NormalizeProfile(container[profileName])
   return container[profileName]
 end
 
 function DB:GetActiveProfile()
   return self:GetProfile(self:GetActiveScope(), self:GetActiveProfileName())
+end
+
+-- Options edit the authoritative profile in place. Validate at apply time,
+-- never during health/power rendering or ordinary settings reads.
+function DB:NormalizeActiveProfile()
+  local profile = self:GetActiveProfile()
+  NormalizeProfile(profile)
+  return profile
 end
 
 function DB:GetProfileNames(scope)

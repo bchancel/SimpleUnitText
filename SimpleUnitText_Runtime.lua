@@ -344,11 +344,8 @@ local function GetSecondaryResourceValue(resourceDefinition)
     return nil, nil
   end
 
-  local specID = GetPlayerSpecializationID()
-  if specID == 581 then
-    return GetSoulFragmentsVengeanceValue()
-  elseif specID == 1480 then
-    return GetSoulFragmentsDevourerValue()
+  if compiledState.secondaryReader then
+    return compiledState.secondaryReader()
   end
 
   return nil, nil
@@ -518,12 +515,6 @@ local function GetPlayerPowerPresentation(profile, powerToken)
   ), (
     compiledState.playerPowerCurve
   )
-end
-
-local function ApplyCurrentPlayerPowerStyle(profile)
-  local _, powerToken = UnitPowerType("player")
-  local textStyle = GetPlayerPowerPresentation(profile, powerToken)
-  ApplyTextStyle(pPow, textStyle or profile.player.powerText)
 end
 
 local function GetActiveSecondaryColorOverride(profile, resourceMode)
@@ -743,7 +734,8 @@ local function ShouldShowSecondary(profile)
 end
 
 local function SetSecondaryValueText(profile)
-  local shouldShow, resourceDefinition = ShouldShowSecondary(profile)
+  local shouldShow = compiledState.showSecondary
+  local resourceDefinition = compiledState.secondaryResourceDefinition
   if not shouldShow or not resourceDefinition then
     secondaryValue:SetText("")
     return
@@ -783,146 +775,190 @@ local function SetSecondaryValueText(profile)
   ns.SafeSetFormattedText(secondaryValue, "%.0f", value)
 end
 
-function Addon:UpdateColors()
-  local profile = ns.DB:GetActiveProfile()
-
+-- Each channel reads live resource data only when an event invalidates it.
+-- Cached presentation contains settings and public metadata, never resource values.
+function Addon:UpdatePlayerHealth(refreshColor)
+  local profile = compiledState.profile
+  if not profile.visibility.showPlayerHP then
+    pHP:SetText("")
+    return
+  end
+  SetHealthPercentText(pHP, "player")
   if profile.player.hpColorMode == "CURVE" and compiledState.playerHpCurve then
     SafeSetColorFromCurve(pHP, compiledState.playerHpCurve, UnitHealthPercent, "player", false, compiledState.playerHpCurve)
-  elseif profile.player.hpColorMode == "FIXED" then
-    local color = profile.player.hpFixedColor
-    ns.SafeSetTextColor(pHP, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
-  else
-    ns.SafeSetTextColor(pHP, GetClassRGB("player"))
+  elseif refreshColor then
+    if profile.player.hpColorMode == "FIXED" then
+      local color = profile.player.hpFixedColor
+      ns.SafeSetTextColor(pHP, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
+    else
+      ns.SafeSetTextColor(pHP, GetClassRGB("player"))
+    end
   end
+end
 
-  local playerPowerType, playerPowerToken = UnitPowerType("player")
-  local _, playerPowerColorMode, playerPowerFixedColor, playerPowerCurve = GetPlayerPowerPresentation(profile, playerPowerToken)
-  if playerPowerColorMode == "CURVE" and playerPowerCurve and playerPowerType ~= nil then
-    SafeSetColorFromCurve(pPow, playerPowerCurve, UnitPowerPercent, "player", playerPowerType, false, playerPowerCurve)
-  elseif playerPowerColorMode == "FIXED" then
-    local color = playerPowerFixedColor or profile.player.powerFixedColor
-    ns.SafeSetTextColor(pPow, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
-  else
-    ns.SafeSetTextColor(pPow, GetPowerRGBForUnit("player"))
+function Addon:UpdatePlayerPower(refreshColor)
+  local profile = compiledState.profile
+  if not profile.visibility.showPlayerPower then
+    pPow:SetText("")
+    return
   end
+  SetPowerText(pPow, "player")
+  local mode = compiledState.playerPowerColorMode
+  local curve = compiledState.activePlayerPowerCurve
+  if mode == "CURVE" and curve then
+    SafeSetColorFromCurve(pPow, curve, UnitPowerPercent, "player", UnitPowerType("player"), false, curve)
+  elseif refreshColor then
+    if mode == "FIXED" then
+      local color = compiledState.playerPowerFixedColor or profile.player.powerFixedColor
+      ns.SafeSetTextColor(pPow, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
+    else
+      ns.SafeSetTextColor(pPow, GetPowerRGBForUnit("player"))
+    end
+  end
+end
 
-  if UnitExists("target") then
-    if profile.target.hpColorMode == "CURVE" and compiledState.targetHpCurve then
-      SafeSetColorFromCurve(tHP, compiledState.targetHpCurve, UnitHealthPercent, "target", false, compiledState.targetHpCurve)
-    elseif profile.target.hpColorMode == "FIXED" then
+function Addon:UpdateTargetHealth(refreshColor)
+  local profile = compiledState.profile
+  if not profile.visibility.showTargetHP or not UnitExists("target") then
+    tHP:SetText("")
+    return
+  end
+  SetHealthPercentText(tHP, "target")
+  if profile.target.hpColorMode == "CURVE" and compiledState.targetHpCurve then
+    SafeSetColorFromCurve(tHP, compiledState.targetHpCurve, UnitHealthPercent, "target", false, compiledState.targetHpCurve)
+  elseif refreshColor then
+    if profile.target.hpColorMode == "FIXED" then
       local color = profile.target.hpFixedColor
       ns.SafeSetTextColor(tHP, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
     else
       SetTargetHPFallbackColor(tHP)
     end
+  end
+end
 
-    local targetPowerType = UnitPowerType("target")
-    if profile.target.powerColorMode == "CURVE" and compiledState.targetPowerCurve then
-      SafeSetColorFromCurve(tPow, compiledState.targetPowerCurve, UnitPowerPercent, "target", targetPowerType, false, compiledState.targetPowerCurve)
-    elseif profile.target.powerColorMode == "FIXED" then
+function Addon:UpdateTargetPower(refreshColor)
+  local profile = compiledState.profile
+  if not profile.visibility.showTargetPower or not UnitExists("target") then
+    tPow:SetText("")
+    return
+  end
+  SetPowerText(tPow, "target")
+  if profile.target.powerColorMode == "CURVE" and compiledState.targetPowerCurve then
+    SafeSetColorFromCurve(tPow, compiledState.targetPowerCurve, UnitPowerPercent, "target", UnitPowerType("target"), false, compiledState.targetPowerCurve)
+  elseif refreshColor then
+    if profile.target.powerColorMode == "FIXED" then
       local color = profile.target.powerFixedColor
       ns.SafeSetTextColor(tPow, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
     else
       SetTargetPowerFallbackColor(tPow)
     end
-  else
-    ns.SafeSetTextColor(tHP, 1, 0, 0, 1)
-    ns.SafeSetTextColor(tPow, 0.70, 0.70, 0.70, 1)
   end
+end
 
-  local showSecondary, secondaryResourceDefinition = ShouldShowSecondary(profile)
-  local secondaryColorMode, secondaryFixedColor, secondaryColorCurve = GetSecondaryColorPresentation(profile, secondaryResourceMode)
-  if secondaryColorMode == "CURVE" and secondaryColorCurve and showSecondary == true and secondaryResourceDefinition then
-    local appliedCurveColor = false
-    local current, max = GetSecondaryResourceValue(secondaryResourceDefinition)
-    if current ~= nil then
-      appliedCurveColor = SafeSetColorFromCurrentMax(secondaryValue, secondaryColorCurve, compiledState.secondaryRatioCurve, current)
-    else
-      local powerType = Enum and Enum.PowerType and secondaryResourceDefinition.enumKey and Enum.PowerType[secondaryResourceDefinition.enumKey]
-      if powerType then
-        appliedCurveColor = SafeSetColorFromCurve(
-          secondaryValue,
-          secondaryColorCurve,
-          UnitPowerPercent,
-          "player",
-          powerType,
-          false,
-          secondaryColorCurve
-        )
+function Addon:UpdateSecondary(refreshColor)
+  local profile = compiledState.profile
+  if not compiledState.showSecondary then
+    secondaryValue:SetText(compiledState.previewSecondary and "Secondary" or "")
+    if compiledState.previewSecondary then
+      if compiledState.secondaryColorMode == "FIXED" then
+        local color = compiledState.secondaryFixedColor or profile.secondary.fixedColor
+        ns.SafeSetTextColor(secondaryValue, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
+      elseif compiledState.secondaryResourceDefinition then
+        ns.SafeSetTextColor(secondaryValue, GetPowerRGBForToken(compiledState.secondaryResourceDefinition.powerToken))
       end
     end
-
-    if not appliedCurveColor then
-      ns.SafeSetTextColor(secondaryValue, GetPowerRGBForToken(secondaryResourceDefinition.powerToken))
-    end
-  elseif secondaryColorMode == "FIXED" then
-    local color = secondaryFixedColor or profile.secondary.fixedColor
-    ns.SafeSetTextColor(secondaryValue, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
-  else
-    if secondaryResourceDefinition then
-      ns.SafeSetTextColor(secondaryValue, GetPowerRGBForToken(secondaryResourceDefinition.powerToken))
+    return
+  end
+  SetSecondaryValueText(profile)
+  local resourceDefinition = compiledState.secondaryResourceDefinition
+  local mode = compiledState.secondaryColorMode
+  local curve = compiledState.activeSecondaryColorCurve
+  if mode == "CURVE" and curve then
+    local appliedCurveColor = false
+    local current = GetSecondaryResourceValue(resourceDefinition)
+    if current ~= nil then
+      appliedCurveColor = SafeSetColorFromCurrentMax(secondaryValue, curve, compiledState.secondaryRatioCurve, current)
     else
-      ns.SafeSetTextColor(secondaryValue, 1, 1, 1, 1)
+      local powerType = Enum and Enum.PowerType and resourceDefinition.enumKey and Enum.PowerType[resourceDefinition.enumKey]
+      if powerType then
+        appliedCurveColor = SafeSetColorFromCurve(secondaryValue, curve, UnitPowerPercent, "player", powerType, false, curve)
+      end
+    end
+    if not appliedCurveColor then
+      ns.SafeSetTextColor(secondaryValue, GetPowerRGBForToken(resourceDefinition.powerToken))
+    end
+  elseif refreshColor then
+    if mode == "FIXED" then
+      local color = compiledState.secondaryFixedColor or profile.secondary.fixedColor
+      ns.SafeSetTextColor(secondaryValue, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
+    else
+      ns.SafeSetTextColor(secondaryValue, GetPowerRGBForToken(resourceDefinition.powerToken))
     end
   end
-
-  ns.SafeSetTextColor(secondaryLabel, 1, 1, 1, 1)
 end
 
 function Addon:UpdateDisplay()
-  local profile = ns.DB:GetActiveProfile()
-  ApplyCurrentPlayerPowerStyle(profile)
-
-  if profile.visibility.showPlayerHP then
-    SetHealthPercentText(pHP, "player")
-  else
-    pHP:SetText("")
+  if not compiledState.profile then
+    return
   end
+  self:UpdatePlayerHealth(true)
+  self:UpdatePlayerPower(true)
+  self:UpdateTargetHealth(true)
+  self:UpdateTargetPower(true)
+  self:UpdateSecondary(true)
+end
 
-  if profile.visibility.showPlayerPower then
-    SetPowerText(pPow, "player")
-  else
-    pPow:SetText("")
+-- Re-resolve settings choices on spec/form/power changes without rebuilding
+-- every color curve, moving frames, or normalizing the profile again.
+function Addon:RefreshPresentation()
+  local profile = compiledState.profile
+  if not profile then
+    self:ApplySettings()
+    return
   end
+  local specID = GetPlayerSpecializationID()
+  compiledState.secondaryReader = specID == 581 and GetSoulFragmentsVengeanceValue
+    or specID == 1480 and GetSoulFragmentsDevourerValue or nil
 
-  if UnitExists("target") then
-    if profile.visibility.showTargetHP then
-      SetHealthPercentText(tHP, "target")
+  local _, powerToken = UnitPowerType("player")
+  local textStyle, colorMode, fixedColor, curve = GetPlayerPowerPresentation(profile, powerToken)
+  compiledState.playerPowerColorMode = colorMode
+  compiledState.playerPowerFixedColor = fixedColor
+  compiledState.activePlayerPowerCurve = curve
+  ApplyTextStyle(pPow, textStyle or profile.player.powerText)
+
+  local showSecondary, resourceDefinition, resourceMode = ShouldShowSecondary(profile)
+  compiledState.showSecondary = showSecondary
+  compiledState.secondaryResourceDefinition = resourceDefinition
+  compiledState.secondaryColorMode, compiledState.secondaryFixedColor, compiledState.activeSecondaryColorCurve = GetSecondaryColorPresentation(profile, resourceMode)
+  if resourceDefinition then
+    local displayMax = GetSecondaryDisplayMax(profile, resourceDefinition)
+    if resourceDefinition.powerToken == "SOUL_FRAGMENTS" then
+      compiledState.secondaryValueCurve = ns.Curves.GetAbsoluteDiscreteValueCurve(displayMax)
+      compiledState.secondaryRatioCurve = ns.Curves.GetAbsoluteRatioCurve(displayMax)
     else
-      tHP:SetText("")
-    end
-
-    if profile.visibility.showTargetPower then
-      SetPowerText(tPow, "target")
-    else
-      tPow:SetText("")
+      compiledState.secondaryValueCurve = ns.Curves.GetDiscreteValueCurve(displayMax)
+      compiledState.secondaryRatioCurve = nil
     end
   else
-    tHP:SetText("")
-    tPow:SetText("")
+    compiledState.secondaryValueCurve = nil
+    compiledState.secondaryRatioCurve = nil
   end
 
-  local showSecondary, secondaryResourceDefinition, secondaryResourceMode = ShouldShowSecondary(profile)
-  local previewSecondary = IsConfigWindowOpen() and profile.secondary.locked ~= true
-  if showSecondary == true then
-    secondaryLabel:SetText(profile.secondary.showLabel and ((secondaryResourceDefinition and secondaryResourceDefinition.label) or "Secondary") or "")
-  else
-    secondaryLabel:SetText("")
+  compiledState.previewSecondary = IsConfigWindowOpen() and profile.secondary.locked ~= true
+  secondaryLabel:SetText(showSecondary and profile.secondary.showLabel and resourceDefinition.label or "")
+  ns.SafeSetTextColor(secondaryLabel, 1, 1, 1, 1)
+  ns.SafeSetTextColor(secondaryValue, 1, 1, 1, 1)
+  secondaryFrame:SetShown(showSecondary or compiledState.previewSecondary)
+  if ns.Events then
+    ns.Events:Configure(profile, showSecondary, resourceDefinition)
   end
-  secondaryFrame:SetShown(showSecondary == true or previewSecondary)
-  if showSecondary == true then
-    SetSecondaryValueText(profile)
-  elseif previewSecondary then
-    secondaryValue:SetText("Secondary")
-  else
-    secondaryValue:SetText("")
-  end
-
-  self:UpdateColors()
+  self:UpdateDisplay()
 end
 
 function Addon:ApplySettings()
-  local profile = ns.DB:GetActiveProfile()
+  local profile = ns.DB:NormalizeActiveProfile()
+  compiledState.profile = profile
 
   compiledState.playerHpCurve = ns.Curves.BuildColorCurve(profile.player.hpCurve)
   compiledState.playerPowerCurve = ns.Curves.BuildColorCurve(profile.player.powerCurve)
@@ -968,21 +1004,6 @@ function Addon:ApplySettings()
     end
   end
 
-  local secondaryResourceDefinition = ResolveSecondaryResource(profile)
-  if secondaryResourceDefinition then
-    local displayMax = GetSecondaryDisplayMax(profile, secondaryResourceDefinition)
-    if secondaryResourceDefinition.powerToken == "SOUL_FRAGMENTS" then
-      compiledState.secondaryValueCurve = ns.Curves.GetAbsoluteDiscreteValueCurve(displayMax)
-      compiledState.secondaryRatioCurve = ns.Curves.GetAbsoluteRatioCurve(displayMax)
-    else
-      compiledState.secondaryValueCurve = ns.Curves.GetDiscreteValueCurve(displayMax)
-      compiledState.secondaryRatioCurve = nil
-    end
-  else
-    compiledState.secondaryValueCurve = nil
-    compiledState.secondaryRatioCurve = nil
-  end
-
   parent:SetSize(profile.mainFrame.width or 520, profile.mainFrame.height or 160)
   ns.Anchors.Apply(parent, profile.mainFrame)
   local configOpen = IsConfigWindowOpen()
@@ -1007,7 +1028,6 @@ function Addon:ApplySettings()
   SetMovableState(secondaryFrame, profile.secondary.locked == true, profile.secondary)
 
   ApplyTextStyle(pHP, profile.player.hpText)
-  ApplyCurrentPlayerPowerStyle(profile)
   ApplyTextStyle(tHP, profile.target.hpText)
   ApplyTextStyle(tPow, profile.target.powerText)
   ApplyTextStyle(secondaryLabel, profile.secondary.labelStyle)
@@ -1064,7 +1084,7 @@ function Addon:ApplySettings()
     profile.layout.targetOffsetY or 0
   )
 
-  self:UpdateDisplay()
+  self:RefreshPresentation()
 end
 
 function Addon:ResetPositions()
@@ -1088,44 +1108,6 @@ function Addon:OpenConfig(pageKey)
     window:Open(pageKey)
   end
 end
-
-parent:RegisterEvent("PLAYER_ENTERING_WORLD")
-parent:RegisterEvent("PLAYER_TARGET_CHANGED")
-parent:RegisterEvent("UNIT_HEALTH")
-parent:RegisterEvent("UNIT_MAXHEALTH")
-parent:RegisterEvent("UNIT_POWER_UPDATE")
-parent:RegisterEvent("UNIT_POWER_FREQUENT")
-parent:RegisterEvent("UNIT_MAXPOWER")
-parent:RegisterEvent("UNIT_DISPLAYPOWER")
-parent:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
-parent:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
-parent:RegisterEvent("UNIT_POWER_POINT_CHARGE")
-parent:RegisterEvent("SPELLS_CHANGED")
-
-parent:SetScript("OnEvent", function(_, event, unit)
-  if event == "PLAYER_ENTERING_WORLD"
-    or event == "SPELLS_CHANGED"
-    or event == "UPDATE_SHAPESHIFT_FORM"
-    or event == "PLAYER_SPECIALIZATION_CHANGED"
-    or (event == "UNIT_DISPLAYPOWER" and unit == "player")
-  then
-    Addon:ApplySettings()
-    return
-  end
-
-  if not unit or unit == "player" or unit == "target" then
-    Addon:UpdateDisplay()
-  end
-end)
-
-local elapsed = 0
-parent:SetScript("OnUpdate", function(_, delta)
-  elapsed = elapsed + delta
-  if elapsed >= 0.25 then
-    elapsed = 0
-    Addon:UpdateDisplay()
-  end
-end)
 
 SLASH_SIMPLEUNITTEXT1 = "/sut"
 SlashCmdList.SIMPLEUNITTEXT = function(message)

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Improved HUD performance by refreshing only affected displays.
+- Reduced background updates while retaining Soul Fragments support.
+- Fixed secondary resource and specialization color overrides.
+
 ## v12.1.1
 
 - Fixed an error when targeting units whose class or resource data is restricted.

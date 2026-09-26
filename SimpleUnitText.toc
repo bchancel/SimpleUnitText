@@ -2,7 +2,7 @@
 ## Title: SimpleUnitText
 ## Notes: Lightweight text-only unit HUD
 ## Author: SimpleUnitText
-## Version: 12.1.1
+## Version: 12.1.2
 ## X-Curse-Project-ID: 1547350
 ## SavedVariables: SimpleUnitTextDB
 ## SavedVariablesPerCharacter: SimpleUnitTextCharDB
@@ -14,4 +14,5 @@ SimpleUnitText_Anchors.lua
 SimpleUnitText_Curves.lua
 SimpleUnitText_Export.lua
 SimpleUnitText_Runtime.lua
+SimpleUnitText_Events.lua
 SimpleUnitText_Options.lua
