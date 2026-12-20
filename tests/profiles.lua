@@ -65,7 +65,7 @@ local view = DB:GetActiveProfile()
 -- shifts x by the same constant (half the old default gap).
 local DSX = DB:NewDefaultProfile().secondary.x
 eq(DSX, 4, "default secondary x")
-eq(SimpleUnitTextDB.version, 4, "fresh global root version")
+eq(SimpleUnitTextDB.version, ns.DB_VERSION, "fresh global root version")
 eq(type(SimpleUnitTextDB.classProfiles.ROGUE), "table", "rogue class layer auto-created")
 eq(view.secondary, SimpleUnitTextDB.classProfiles.ROGUE.secondary, "secondary comes from the class layer")
 eq(view.player, SimpleUnitTextDB.globalProfiles.Default.player, "player section comes from the account profile")
@@ -230,8 +230,8 @@ local v2Char = {
 ns = login("ROGUE", v2Global, v2Char)
 DB = ns.DB
 view = DB:GetActiveProfile()
-eq(SimpleUnitTextDB.version, 4, "global root migrated")
-eq(SimpleUnitTextCharDB.version, 4, "character root migrated")
+eq(SimpleUnitTextDB.version, ns.DB_VERSION, "global root migrated")
+eq(SimpleUnitTextCharDB.version, ns.DB_VERSION, "character root migrated")
 eq(view.secondary.x, 20 + DSX, "migrated rogue keeps the secondary it saw (Raid)")
 eq(view.secondary.relativeTo, "playerHealth", "migrated secondary re-anchored to player health")
 eq(view.player.hpText.size, 45, "migrated rogue keeps account settings")
@@ -287,7 +287,7 @@ eq(view.elements.playerHealth.x, 8, "legacy layout migrated x")
 eq(view.elements.playerHealth.y, 96, "legacy layout migrated y")
 eq(view.player.hpText.size, 30, "legacy fonts migrated")
 eq(type(SimpleUnitTextDB.classProfiles.DRUID), "table", "legacy migration gets class layer")
-eq(SimpleUnitTextDB.version, 4, "legacy migration version")
+eq(SimpleUnitTextDB.version, ns.DB_VERSION, "legacy migration version")
 
 ---------------------------------------------------------------------------
 -- 8. Class unknown (too early in login) falls back to account, uncached.
@@ -328,8 +328,8 @@ local v3Char = { version = 3, scope = "global", globalProfile = "Default", charP
 ns = login("ROGUE", v3Global, v3Char)
 DB = ns.DB
 view = DB:GetActiveProfile()
-eq(SimpleUnitTextDB.version, 4, "v3 global root migrated to v4")
-eq(SimpleUnitTextCharDB.version, 4, "v3 character root migrated to v4")
+eq(SimpleUnitTextDB.version, ns.DB_VERSION, "v3 global root migrated")
+eq(SimpleUnitTextCharDB.version, ns.DB_VERSION, "v3 character root migrated")
 local account = SimpleUnitTextDB.globalProfiles.Default
 eq(account.mainFrame, nil, "old main frame removed after conversion")
 eq(account.layout, nil, "old layout removed after conversion")
@@ -403,5 +403,41 @@ local imported = SimpleUnitTextDB.globalProfiles.OldImport
 eq(imported.mainFrame, nil, "old export converted on import")
 eq(imported.elements.playerHealth.x, 26, "old export position converted (30 - gap/2)")
 eq(imported.elements.playerHealth.y, -138, "old export y converted (-200 + 80 - 18)")
+
+---------------------------------------------------------------------------
+-- 10. v4 -> v5: Auto Detect secondaries switch to the actual count (a druid
+--     class layer seeded with a monk's max of 6 showed 5 combo points as 6).
+--     An explicitly chosen resource keeps its scaling. Idempotent.
+---------------------------------------------------------------------------
+ns = login("DRUID", v4Global, v4Char)
+local v5Global = persist(SimpleUnitTextDB)
+v5Global.version = 4
+v5Global.classProfiles = v5Global.classProfiles or {}
+v5Global.classProfiles.DRUID = { secondary = { resourceMode = "AUTO", maxValue = 6, valueMode = "SCALED" } }
+v5Global.classProfiles.PALADIN = { secondary = { resourceMode = "HOLY_POWER", maxValue = 10, valueMode = "SCALED" } }
+v5Global.globalProfiles.Default.secondary.resourceMode = "AUTO"
+v5Global.globalProfiles.Default.secondary.valueMode = "SCALED"
+v5Global.globalProfiles.Raid = { secondary = { resourceMode = "CHI", maxValue = 6 } }
+local v5Char = persist(SimpleUnitTextCharDB)
+v5Char.version = 4
+v5Char.charProfiles.Default.secondary.resourceMode = "AUTO"
+v5Char.charProfiles.Default.secondary.valueMode = "SCALED"
+ns = login("DRUID", v5Global, v5Char)
+DB = ns.DB
+DB:EnsureInitialized()
+eq(SimpleUnitTextDB.classProfiles.DRUID.secondary.valueMode, "ACTUAL", "auto-detect class layer switched to actual count")
+eq(SimpleUnitTextDB.classProfiles.DRUID.secondary.maxValue, 6, "stored max kept")
+eq(SimpleUnitTextDB.classProfiles.PALADIN.secondary.valueMode, "SCALED", "explicit resource keeps scaling")
+eq(SimpleUnitTextDB.globalProfiles.Default.secondary.valueMode, "ACTUAL", "auto-detect account profile switched")
+eq(SimpleUnitTextDB.globalProfiles.Raid.secondary.valueMode, "SCALED", "explicit resource without stored mode stays scaled")
+eq(SimpleUnitTextCharDB.charProfiles.Default.secondary.valueMode, "ACTUAL", "auto-detect character profile switched")
+eq(DB:GetActiveProfile().secondary.valueMode, "ACTUAL", "druid view uses actual count")
+eq(SimpleUnitTextDB.version, ns.DB_VERSION, "v4 root migrated to v5")
+SimpleUnitTextDB.classProfiles.DRUID.secondary.valueMode = "SCALED"
+local afterChoice = persist(SimpleUnitTextDB)
+ns = login("DRUID", afterChoice, persist(SimpleUnitTextCharDB))
+ns.DB:EnsureInitialized()
+eq(SimpleUnitTextDB.classProfiles.DRUID.secondary.valueMode, "SCALED", "a later manual choice of Scaled is kept")
+eq(ns.DB:NewDefaultProfile().secondary.valueMode, "ACTUAL", "new profiles default to actual count")
 
 print("PASS: profile layers, class auto-assignment, migration, edit routing, export/import")

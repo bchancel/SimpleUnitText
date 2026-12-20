@@ -234,6 +234,7 @@ eq(next(counts), nil, "disabled channels do no resource work")
 profile.visibility.showSecondary = true
 profile.secondary.enabled = true
 profile.secondary.resourceMode = "COMBO_POINTS"
+profile.secondary.valueMode = "SCALED"
 profile.secondary.colorOverrides.COMBO_POINTS = { enabled = true, colorMode = "FIXED", fixedColor = ns.MakeColor(0.2, 0.3, 0.4, 1) }
 ns.RefreshAddon()
 eq(secondary.text, "3", "secondary remapping preserved")
@@ -314,7 +315,7 @@ eq(ns.Addon.secondaryFrame.shown, false, "inactive druid resource hidden")
 state.token = "ENERGY"
 emit("UNIT_DISPLAYPOWER", "player")
 eq(ns.Addon.secondaryFrame.shown, true, "form change restores secondary")
-eq(secondary.text, "3", "form change restores resource text")
+eq(secondary.text, "60", "form change restores resource text (actual count of the mocked UnitPower)")
 
 -- The actual import/export path must still invalidate replaced profiles and
 -- contain settings only, independent of transient runtime updates.
@@ -327,10 +328,10 @@ assert(ns.Export:Import(encoded, "global", "Imported", false))
 ns.RefreshAddon()
 eq(ns.DB:GetActiveScope(), "global", "import switches scope")
 eq(ns.DB:GetActiveProfileName(), "Imported", "import switches profile")
-eq(secondary.text, "3", "imported settings render")
+eq(secondary.text, "60", "imported settings render")
 assert(ns.Export:Import(encoded, "global", nil, true))
 ns.RefreshAddon()
-eq(secondary.text, "3", "import replacement refreshes runtime reference")
+eq(secondary.text, "60", "import replacement refreshes runtime reference")
 
 ---------------------------------------------------------------------------
 -- Element windows, presets and new features.
@@ -485,6 +486,7 @@ profile.visibility.showSecondary = true
 profile.secondary.enabled = true
 profile.secondary.hideWhenInactive = false
 profile.secondary.resourceMode = "AUTO"
+profile.secondary.valueMode = "SCALED"
 state.class, state.spec = "MAGE", 62
 ns.RefreshAddon()
 eq(ns.Addon.secondaryFrame.shown, true, "arcane charges shown for arcane mage")

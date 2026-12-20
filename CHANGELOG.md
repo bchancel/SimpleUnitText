@@ -6,7 +6,7 @@
 - Existing layouts are converted automatically and look the same (player health keeps the old position, the other lines are attached with the old gaps). A copy of the old layout settings is kept in the SavedVariables. Old export strings still import.
 - Text format presets for health and power: Percent, Percent %, Current (1.84M), Current / Max, Percent + Current, Missing (-540k), full number. Defaults are unchanged.
 - New: player shield and heal absorb text, target name line with level and elite/rare/boss marker, DEAD / GHOST / OFFLINE status text, HUD fade by combat / target state, hide in vehicles and pet battles, hide health at full, font shadow.
-- Secondary resource: Arcane Charges, Essence and Stagger, and an optional "actual count" mode with "/ max".
+- Secondary resource: Arcane Charges, Essence and Stagger, and "/ max". The secondary now shows the actual count by default; "Scaled to Display Max" remains as an option. Auto Detect resources switch to the actual count on upgrade (a shared display max could show e.g. a druid's 5 combo points as 6); an explicitly chosen resource keeps its scaling.
 - Options window: scroll bar hidden when nothing scrolls, footer shows the active scope and profile again, settings grids no longer start in one column on first open.
 
 - Redesigned the options window to match the PopAuras editor: two-column settings grids, sliders for sizes and spacing, flat swatches, confirmation for destructive profile actions.

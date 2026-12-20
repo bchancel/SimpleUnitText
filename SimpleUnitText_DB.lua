@@ -27,7 +27,7 @@ for _, sectionKey in ipairs(CLASS_PROFILE_SECTIONS) do
   CLASS_SECTION_SET[sectionKey] = true
 end
 
-local DB_VERSION = 4
+local DB_VERSION = 5
 ns.DB_VERSION = DB_VERSION
 
 local function NewTextStyle(size, fontFile, flags)
@@ -131,9 +131,9 @@ function DB:NewDefaultProfile()
       bgAlpha = 0.0,
       resourceMode = "AUTO",
       maxValue = 5,
-      -- SCALED keeps the pre-v4 remapping onto 0..maxValue; ACTUAL shows the
-      -- real count. showMax appends " / max".
-      valueMode = "SCALED",
+      -- ACTUAL shows the real count; SCALED remaps onto 0..maxValue (the
+      -- pre-v5 default, kept as an opt-in). showMax appends " / max".
+      valueMode = "ACTUAL",
       showMax = false,
       hideWhenInactive = false,
       showLabel = true,
@@ -339,8 +339,8 @@ local function NormalizeElements(profile)
       element.y = tonumber(element.y) or 0
     end
   end
-  if profile.secondary.valueMode ~= "ACTUAL" then
-    profile.secondary.valueMode = "SCALED"
+  if profile.secondary.valueMode ~= "SCALED" then
+    profile.secondary.valueMode = "ACTUAL"
   end
   profile.hud.scale = ns.Clamp(profile.hud.scale or 1, 0.5, 2)
   profile.hud.snapDistance = ns.Clamp(profile.hud.snapDistance or 10, 0, 40)
@@ -549,6 +549,25 @@ local function SeedClassLayer(globalRoot, classToken, seedProfile)
 end
 
 local LAYOUT_V4 = 4
+local SECONDARY_ACTUAL_V5 = 5
+
+-- v4 -> v5: with Auto Detect, one display max is shared by whatever resource
+-- the class uses, so a seeded max from another resource (e.g. 6 Chi copied to
+-- a druid) stretched 5 combo points onto 0..6. Auto-detected resources now
+-- show the actual count. An explicitly chosen resource keeps SCALED, since its
+-- display max was set for that resource on purpose. Stored values only, no
+-- resource values are read. Idempotent.
+function DB:MigrateSecondaryValueMode(secondary)
+  if type(secondary) ~= "table" then
+    return
+  end
+  local autoDetect = secondary.resourceMode == nil or secondary.resourceMode == "AUTO"
+  if autoDetect then
+    secondary.valueMode = "ACTUAL"
+  elseif secondary.valueMode == nil then
+    secondary.valueMode = "SCALED"
+  end
+end
 
 -- Keeps a copy of every pre-v4 layout (main frame + gaps, class secondary
 -- anchors) in the SavedVariables root, never in profiles or exports, so the
@@ -713,6 +732,22 @@ function DB:Initialize()
   end
   for _, profile in pairs(SimpleUnitTextCharDB.charProfiles) do
     self:MigrateLegacyLayout(profile)
+  end
+
+  -- v4 -> v5 secondary value mode, before MergeDefaults fills in the new
+  -- ACTUAL default (an explicit resource without a stored mode stays SCALED).
+  if (tonumber(SimpleUnitTextDB.version) or 0) < SECONDARY_ACTUAL_V5 then
+    for _, profile in pairs(SimpleUnitTextDB.globalProfiles) do
+      self:MigrateSecondaryValueMode(type(profile) == "table" and profile.secondary)
+    end
+    for _, layer in pairs(type(SimpleUnitTextDB.classProfiles) == "table" and SimpleUnitTextDB.classProfiles or {}) do
+      self:MigrateSecondaryValueMode(type(layer) == "table" and layer.secondary)
+    end
+  end
+  if (tonumber(SimpleUnitTextCharDB.version) or 0) < SECONDARY_ACTUAL_V5 then
+    for _, profile in pairs(SimpleUnitTextCharDB.charProfiles) do
+      self:MigrateSecondaryValueMode(type(profile) == "table" and profile.secondary)
+    end
   end
 
   -- MergeDefaults never overwrites an existing `version`, so the explicit

@@ -257,6 +257,9 @@ function Export:Import(text, targetScope, targetProfileName, replaceCurrent)
   if payload.layoutVersion == nil then
     ns.DB:MigrateLegacyLayout(payload.profile)
   end
+  if (tonumber(payload.layoutVersion) or 0) < 5 then
+    ns.DB:MigrateSecondaryValueMode(payload.profile and payload.profile.secondary)
+  end
   local profile = ns.DB:NewDefaultProfile()
   ns.MergeDefaults(payload.profile, profile)
   profile = payload.profile
