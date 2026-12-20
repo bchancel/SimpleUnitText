@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Every HUD line is now its own small window: player health, player power, player shields, target name, target health, target power and the secondary resource can each be enabled and placed on their own. Unlock the HUD (options open) to see outlines; drag to move, drop near another element to snap and attach it, drag a group's first element (or Ctrl-drag any member) to move the whole group, Shift-drag to place without snapping. New Layout page with anchor target, points, offsets, detach and reset per element, plus HUD scale and snap distance.
+- Existing layouts are converted automatically and look the same (player health keeps the old position, the other lines are attached with the old gaps). A copy of the old layout settings is kept in the SavedVariables. Old export strings still import.
+- Text format presets for health and power: Percent, Percent %, Current (1.84M), Current / Max, Percent + Current, Missing (-540k), full number. Defaults are unchanged.
+- New: player shield and heal absorb text, target name line with level and elite/rare/boss marker, DEAD / GHOST / OFFLINE status text, HUD fade by combat / target state, hide in vehicles and pet battles, hide health at full, font shadow.
+- Secondary resource: Arcane Charges, Essence and Stagger, and an optional "actual count" mode with "/ max".
+- Options window: scroll bar hidden when nothing scrolls, footer shows the active scope and profile again, settings grids no longer start in one column on first open.
+
 - Redesigned the options window to match the PopAuras editor: two-column settings grids, sliders for sizes and spacing, flat swatches, confirmation for destructive profile actions.
 - Improved HUD performance by refreshing only affected displays.
 - Reduced background updates while retaining Soul Fragments support.

@@ -25,6 +25,13 @@
 
 ## Options UI
 - The options window follows the PopAuras editor style (`C:\projects\PopAuras` `Util/Theme.lua`, `Options/EditorDesign.lua`); keep tokens in `SimpleUnitText_UITheme.lua`.
-- Module split: `SimpleUnitText_UIWidgets.lua` (factories, settings grid, stacks, dialogs), `SimpleUnitText_OptionsColor.lua` (color mode + curve editor), `SimpleUnitText_Options.lua` (window shell, nav, tabs), `SimpleUnitText_OptionsPages.lua` (HUD pages), `SimpleUnitText_OptionsProfiles.lua` (profiles, import/export).
+- Module split: `SimpleUnitText_UIWidgets.lua` (factories, settings grid, stacks, dialogs), `SimpleUnitText_OptionsColor.lua` (color mode + curve editor), `SimpleUnitText_Options.lua` (window shell, nav, tabs), `SimpleUnitText_OptionsPages.lua` (HUD pages), `SimpleUnitText_OptionsLayout.lua` (Layout page: element anchors, snapping, HUD scale), `SimpleUnitText_OptionsProfiles.lua` (profiles, import/export).
 - Add settings as declarative grid entries (`kind`, `label`, `get`, `set`, optional `shown`) that read/write the profile; register new pages with `ConfigWindow:RegisterPage`.
-- Run `tests/runtime.lua` and `tests/options.lua` with a Lua 5.1 interpreter from the repository root.
+- Run `tests/runtime.lua`, `tests/profiles.lua`, `tests/options.lua` and `tests/layout.lua` with a Lua 5.1 interpreter from the repository root.
+
+## HUD Elements / Layout
+- Every text line is its own element window (`SimpleUnitText_Layout.lua` registry, frames in `SimpleUnitText_Elements.lua`). Element anchors live in `profile.elements[key]` (account profile); the secondary window keeps its anchor in the class-owned `profile.secondary`.
+- An anchor whose `relativeTo` is another element key attaches the element to that element's group; anything else (UIParent, Blizzard frame, CUSTOM) makes it a group root. Keep the anchor graph acyclic (`ns.Snap.WouldCreateCycle`, `Layout.RepairCycles`).
+- Snap/graph math stays pure in `SimpleUnitText_Snap.lua` (no WoW API) so it stays testable. Dragging is the only place with an `OnUpdate`, and only while a drag is in progress.
+- Text formats are fixed presets (`SimpleUnitText_Formats.lua`), resolved to a format string + Blizzard formatter at settings time. Only offer a preset for an element when every value it shows has the Quantity secret tag accepted by `NumericFormatter:FormatNumber`, or is passed straight to `SetFormattedText`.
+- Pre-v4 `mainFrame`/`layout` settings are converted by `DB:MigrateLegacyLayout` (also for old export strings without `layoutVersion`); the first v4 login keeps a copy in `layoutBackupV3`.
