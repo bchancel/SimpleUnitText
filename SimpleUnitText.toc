@@ -15,4 +15,5 @@ SimpleUnitText_Curves.lua
 SimpleUnitText_Export.lua
 SimpleUnitText_Runtime.lua
 SimpleUnitText_Events.lua
+SimpleUnitText_ProfilesUI.lua
 SimpleUnitText_Options.lua

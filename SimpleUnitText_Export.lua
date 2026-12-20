@@ -265,9 +265,12 @@ function Export:Import(text, targetScope, targetProfileName, replaceCurrent)
     end
   end
 
-  ns.DB:SetProfile(targetScope, targetProfileName, profile)
-  ns.DB:SetActiveScope(targetScope)
-  ns.DB:SetActiveProfile(targetScope, targetProfileName)
+  -- Stores settings only, activates the profile and, for the account scope,
+  -- routes class-owned sections into this character's class layer.
+  local stored, importErr = ns.DB:ImportProfile(targetScope, targetProfileName, profile)
+  if not stored then
+    return nil, importErr
+  end
 
   return {
     scope = targetScope,

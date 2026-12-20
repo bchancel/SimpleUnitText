@@ -20,3 +20,5 @@
 - Shared settings belong in the DB/profile layer; UI code should not invent parallel state.
 - Global vs character scope should keep using `SimpleUnitTextDB` plus `SimpleUnitTextCharDB`.
 - Export/import payloads must contain settings only, never runtime or Secret-derived values.
+- Account scope resolves as: account profile (`SimpleUnitTextDB.globalProfiles`) with class-owned sections (`secondary`) taken from `SimpleUnitTextDB.classProfiles[CLASS]`. Character scope (`SimpleUnitTextCharDB.charProfiles`) is a full override.
+- Read and edit settings through `DB:GetActiveProfile()`; nested edits land in the owning layer. Invalidate via the DB API (scope/profile/class-layer setters), never by caching layer tables in UI code. Resolution happens at settings/login time, not in the render path.

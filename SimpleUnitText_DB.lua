@@ -9,6 +9,27 @@ ns.DEFAULT_PROFILE_NAME = DEFAULT_PROFILE_NAME
 ns.PROFILE_SCOPE_GLOBAL = "global"
 ns.PROFILE_SCOPE_CHARACTER = "character"
 
+-- Profile layers. In the global (account) scope the active view is composed
+-- from the selected account profile plus the account-wide class layer for the
+-- logged-in class. The character scope is an explicit, full per-character
+-- override and ignores the class layer.
+ns.PROFILE_LAYER_ACCOUNT = "account"
+ns.PROFILE_LAYER_CLASS = "class"
+ns.PROFILE_LAYER_CHARACTER = "character"
+
+-- Top-level profile sections owned by the class layer. Everything else
+-- (fonts, anchors, health/power text, visibility) comes from the account
+-- profile. Keep this list to whole top-level sections so edit routing stays a
+-- simple table-identity check.
+local CLASS_PROFILE_SECTIONS = { "secondary" }
+local CLASS_SECTION_SET = {}
+for _, sectionKey in ipairs(CLASS_PROFILE_SECTIONS) do
+  CLASS_SECTION_SET[sectionKey] = true
+end
+
+local DB_VERSION = 3
+ns.DB_VERSION = DB_VERSION
+
 local function NewTextStyle(size, fontFile, flags)
   return {
     fontFile = fontFile or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",
@@ -140,17 +161,21 @@ end
 
 function DB:NewGlobalRoot()
   return {
-    version = 2,
+    version = DB_VERSION,
     globalProfiles = {
       [DEFAULT_PROFILE_NAME] = self:NewDefaultProfile(),
     },
+    -- Account-wide class layer, keyed by class file token (ROGUE, MAGE, ...).
+    -- Each entry holds only CLASS_PROFILE_SECTIONS.
+    classProfiles = {},
+    classLayerEnabled = true,
     exports = {},
   }
 end
 
 function DB:NewCharacterRoot()
   return {
-    version = 2,
+    version = DB_VERSION,
     scope = ns.PROFILE_SCOPE_GLOBAL,
     globalProfile = DEFAULT_PROFILE_NAME,
     charProfile = DEFAULT_PROFILE_NAME,
@@ -295,6 +320,21 @@ local function NormalizeProfile(profile)
   return profile
 end
 
+-- A class layer is a partial profile holding only CLASS_PROFILE_SECTIONS.
+local function NormalizeClassLayer(layer, defaults)
+  defaults = defaults or DB:NewDefaultProfile()
+  for _, sectionKey in ipairs(CLASS_PROFILE_SECTIONS) do
+    if type(layer[sectionKey]) ~= "table" then
+      layer[sectionKey] = ns.DeepCopy(defaults[sectionKey])
+    else
+      ns.MergeDefaults(layer[sectionKey], defaults[sectionKey])
+    end
+  end
+  NormalizeSecondaryColorOverrides(layer)
+  NormalizeSecondaryColorSpecOverrides(layer)
+  return layer
+end
+
 function DB:ImportLegacyProfile(legacyProfile)
   local profile = self:NewDefaultProfile()
   local legacy = type(legacyProfile) == "table" and legacyProfile or {}
@@ -337,7 +377,7 @@ local function LooksLikeLegacyRoot(root)
   if type(root) ~= "table" then
     return false
   end
-  if root.version == 2 and type(root.globalProfiles) == "table" then
+  if (tonumber(root.version) or 0) >= 2 and type(root.globalProfiles) == "table" then
     return false
   end
   return root.frameX ~= nil
@@ -355,7 +395,113 @@ local function NormalizeProfileName(name)
   return name
 end
 
+local function GetPlayerClassToken()
+  if type(UnitClass) ~= "function" then
+    return nil
+  end
+  local _, classToken = UnitClass("player")
+  if type(classToken) ~= "string" or classToken == "" then
+    return nil
+  end
+  return classToken
+end
+
+-- Cached composite view of the active profile. Built at settings/login/scope
+-- change time only; ordinary reads return the cached table. Never stored in
+-- SavedVariables (it shares section tables with the stored layers).
+local resolved = nil
+
+-- Writes top-level section reassignments made on the composite view (for
+-- example `profile.mainFrame = DeepCopy(defaults.mainFrame)`) back to the
+-- layer that owns that section. Nested edits already land in the owning layer
+-- because the view shares section tables by reference.
+local function SyncResolved()
+  local state = resolved
+  if not (state and state.classLayer) then
+    return
+  end
+
+  for sectionKey, value in pairs(state.profile) do
+    if CLASS_SECTION_SET[sectionKey] then
+      if state.classLayer[sectionKey] ~= value then
+        state.classLayer[sectionKey] = value
+      end
+    elseif state.account[sectionKey] ~= value then
+      state.account[sectionKey] = value
+    end
+  end
+end
+
+local function InvalidateResolved()
+  SyncResolved()
+  resolved = nil
+end
+
+-- Creates the class layer for classToken if it does not exist yet, seeded
+-- from the given account profile (the "account default" fallback) so a new
+-- class starts from exactly what the account profile showed before.
+local function SeedClassLayer(globalRoot, classToken, seedProfile)
+  globalRoot.classProfiles = type(globalRoot.classProfiles) == "table" and globalRoot.classProfiles or {}
+  local layer = globalRoot.classProfiles[classToken]
+  if type(layer) == "table" then
+    return layer, false
+  end
+
+  local defaults = DB:NewDefaultProfile()
+  layer = {}
+  for _, sectionKey in ipairs(CLASS_PROFILE_SECTIONS) do
+    local source = type(seedProfile) == "table" and seedProfile[sectionKey] or nil
+    layer[sectionKey] = ns.DeepCopy(type(source) == "table" and source or defaults[sectionKey])
+  end
+  NormalizeClassLayer(layer, defaults)
+  globalRoot.classProfiles[classToken] = layer
+  return layer, true
+end
+
+-- v2 -> v3: add the account-wide class layer. Existing global and character
+-- profiles are left untouched (their class-owned sections stay stored and act
+-- as the seed for classes that have no class layer yet). Idempotent.
+function DB:MigrateGlobalRoot(globalRoot)
+  if type(globalRoot.classProfiles) ~= "table" then
+    globalRoot.classProfiles = {}
+  end
+  if globalRoot.classLayerEnabled == nil then
+    globalRoot.classLayerEnabled = true
+  end
+
+  local defaults = nil
+  for _, classToken in ipairs(ns.SortedKeys(globalRoot.classProfiles)) do
+    local layer = globalRoot.classProfiles[classToken]
+    if type(classToken) ~= "string" or classToken == "" or type(layer) ~= "table" then
+      globalRoot.classProfiles[classToken] = nil
+    else
+      defaults = defaults or self:NewDefaultProfile()
+      NormalizeClassLayer(layer, defaults)
+    end
+  end
+
+  if (tonumber(globalRoot.version) or 0) < DB_VERSION then
+    globalRoot.version = DB_VERSION
+  end
+end
+
+-- Per character: the first login after the upgrade seeds this character's
+-- class layer from the account profile it was using, so the HUD looks exactly
+-- as it did before. A class layer that already exists (another character of
+-- the class migrated first) is never overwritten. Idempotent.
+function DB:MigrateCharacterRoot(charRoot, globalRoot, classToken)
+  if (tonumber(charRoot.version) or 0) >= DB_VERSION then
+    return
+  end
+
+  if classToken and charRoot.scope ~= ns.PROFILE_SCOPE_CHARACTER and globalRoot.classLayerEnabled ~= false then
+    SeedClassLayer(globalRoot, classToken, globalRoot.globalProfiles[charRoot.globalProfile])
+  end
+  charRoot.version = DB_VERSION
+end
+
 function DB:Initialize()
+  resolved = nil
   SimpleUnitTextDB = SimpleUnitTextDB or {}
   SimpleUnitTextCharDB = SimpleUnitTextCharDB or {}
 
@@ -391,9 +537,13 @@ function DB:Initialize()
   end
 
   if type(SimpleUnitTextCharDB.charProfiles) ~= "table" then
+    -- A brand-new character root has nothing to migrate; its class layer is
+    -- resolved (and seeded if needed) on first use.
     SimpleUnitTextCharDB = self:NewCharacterRoot()
   end
 
+  -- MergeDefaults never overwrites an existing `version`, so the explicit
+  -- migrations below still see where stored roots came from.
   ns.MergeDefaults(SimpleUnitTextDB, self:NewGlobalRoot())
   ns.MergeDefaults(SimpleUnitTextCharDB, self:NewCharacterRoot())
 
@@ -418,6 +568,13 @@ function DB:Initialize()
   if SimpleUnitTextCharDB.scope ~= ns.PROFILE_SCOPE_CHARACTER then
     SimpleUnitTextCharDB.scope = ns.PROFILE_SCOPE_GLOBAL
   end
+
+  if type(SimpleUnitTextDB.globalProfiles[SimpleUnitTextCharDB.globalProfile]) ~= "table" then
+    SimpleUnitTextDB.globalProfiles[SimpleUnitTextCharDB.globalProfile] = self:NewDefaultProfile()
+  end
+
+  self:MigrateGlobalRoot(SimpleUnitTextDB)
+  self:MigrateCharacterRoot(SimpleUnitTextCharDB, SimpleUnitTextDB, GetPlayerClassToken())
 end
 
 function DB:EnsureInitialized()
@@ -425,12 +582,21 @@ function DB:EnsureInitialized()
   local needsGlobal = type(SimpleUnitTextDB) ~= "table" or type(SimpleUnitTextDB.globalProfiles) ~= "table"
   local needsCharacter = type(SimpleUnitTextCharDB) ~= "table" or type(SimpleUnitTextCharDB.charProfiles) ~= "table"
 
-  if needsGlobal or needsCharacter then
+  -- SavedVariables are assigned after this file runs, so an older stored
+  -- layout is detected (and migrated once) on first access.
+  if needsGlobal or needsCharacter
+    or (tonumber(SimpleUnitTextDB.version) or 0) < DB_VERSION
+    or (tonumber(SimpleUnitTextCharDB.version) or 0) < DB_VERSION
+  then
     self:Initialize()
   end
 
   if type(SimpleUnitTextDB.globalProfiles) ~= "table" then
     SimpleUnitTextDB.globalProfiles = self:NewGlobalRoot().globalProfiles
+  end
+
+  if type(SimpleUnitTextDB.classProfiles) ~= "table" then
+    SimpleUnitTextDB.classProfiles = {}
   end
 
   if type(SimpleUnitTextCharDB.charProfiles) ~= "table" then
@@ -501,6 +667,7 @@ end
 
 function DB:SetActiveScope(scope)
   local charRoot = self:GetCharacterRoot()
+  InvalidateResolved()
   charRoot.scope = scope == ns.PROFILE_SCOPE_CHARACTER and ns.PROFILE_SCOPE_CHARACTER or ns.PROFILE_SCOPE_GLOBAL
 end
 
@@ -524,6 +691,7 @@ function DB:SetActiveProfile(scope, profileName)
     return false
   end
 
+  InvalidateResolved()
   local charRoot = self:GetCharacterRoot()
   if scope == ns.PROFILE_SCOPE_CHARACTER then
     charRoot.charProfile = profileName
@@ -533,6 +701,8 @@ function DB:SetActiveProfile(scope, profileName)
   return true
 end
 
+-- Raw stored profile (storage level). In the global scope this is the account
+-- profile only; use GetActiveProfile() for the composed view the HUD renders.
 function DB:GetProfile(scope, profileName)
   scope = scope or self:GetActiveScope()
   profileName = profileName or self:GetActiveProfileName(scope)
@@ -543,16 +713,225 @@ function DB:GetProfile(scope, profileName)
   return container[profileName]
 end
 
+-- ---------------------------------------------------------------------------
+-- Class layer
+-- ---------------------------------------------------------------------------
+
+function DB:GetPlayerClassToken()
+  return GetPlayerClassToken()
+end
+
+function DB:GetClassProfileSections()
+  local sections = {}
+  for index, sectionKey in ipairs(CLASS_PROFILE_SECTIONS) do
+    sections[index] = sectionKey
+  end
+  return sections
+end
+
+function DB:IsClassSection(sectionKey)
+  return CLASS_SECTION_SET[sectionKey] == true
+end
+
+function DB:IsClassLayerEnabled()
+  return self:GetGlobalRoot().classLayerEnabled ~= false
+end
+
+function DB:SetClassLayerEnabled(enabled)
+  local globalRoot = self:GetGlobalRoot()
+  InvalidateResolved()
+  globalRoot.classLayerEnabled = enabled ~= false
+end
+
+-- True when the HUD on this character currently reads class-owned sections
+-- from the class layer.
+function DB:IsClassLayerActive()
+  return self:GetActiveScope() ~= ns.PROFILE_SCOPE_CHARACTER
+    and self:IsClassLayerEnabled()
+    and GetPlayerClassToken() ~= nil
+end
+
+function DB:GetClassProfile(classToken)
+  local layer = self:GetGlobalRoot().classProfiles[classToken or GetPlayerClassToken() or ""]
+  return type(layer) == "table" and layer or nil
+end
+
+-- Returns the class layer, creating it from the account profile this
+-- character uses (or seedProfile) when it does not exist yet.
+function DB:EnsureClassProfile(classToken, seedProfile)
+  classToken = classToken or GetPlayerClassToken()
+  if not classToken then
+    return nil
+  end
+  local globalRoot = self:GetGlobalRoot()
+  if type(globalRoot.classProfiles[classToken]) ~= "table" then
+    seedProfile = seedProfile or self:GetProfile(ns.PROFILE_SCOPE_GLOBAL, self:GetCharacterRoot().globalProfile)
+  end
+  return (SeedClassLayer(globalRoot, classToken, seedProfile))
+end
+
+function DB:GetClassProfileTokens()
+  return ns.SortedKeys(self:GetGlobalRoot().classProfiles)
+end
+
+-- Copies the class-owned sections of sourceProfile into the class layer.
+function DB:WriteClassSections(classToken, sourceProfile)
+  classToken = classToken or GetPlayerClassToken()
+  if not classToken or type(sourceProfile) ~= "table" then
+    return nil
+  end
+  InvalidateResolved()
+  local layer = self:EnsureClassProfile(classToken, sourceProfile)
+  for _, sectionKey in ipairs(CLASS_PROFILE_SECTIONS) do
+    if type(sourceProfile[sectionKey]) == "table" then
+      layer[sectionKey] = ns.DeepCopy(sourceProfile[sectionKey])
+    end
+  end
+  NormalizeClassLayer(layer)
+  return layer
+end
+
+function DB:ResetClassProfile(classToken)
+  classToken = classToken or GetPlayerClassToken()
+  if not classToken then
+    return nil
+  end
+  return self:WriteClassSections(classToken, self:NewDefaultProfile())
+end
+
+-- Removes a class layer; the next login of that class re-seeds it from its
+-- account profile.
+function DB:DeleteClassProfile(classToken)
+  classToken = classToken or GetPlayerClassToken()
+  if not classToken then
+    return false
+  end
+  InvalidateResolved()
+  self:GetGlobalRoot().classProfiles[classToken] = nil
+  return true
+end
+
+-- ---------------------------------------------------------------------------
+-- Active (resolved) profile
+-- ---------------------------------------------------------------------------
+
+local function BuildResolved(self)
+  local globalRoot = SimpleUnitTextDB
+  local charRoot = SimpleUnitTextCharDB
+  local state = { globalRoot = globalRoot, charRoot = charRoot, cacheable = true }
+
+  if charRoot.scope == ns.PROFILE_SCOPE_CHARACTER then
+    state.layer = ns.PROFILE_LAYER_CHARACTER
+    state.profile = self:GetProfile(ns.PROFILE_SCOPE_CHARACTER, charRoot.charProfile)
+    return state
+  end
+
+  local account = self:GetProfile(ns.PROFILE_SCOPE_GLOBAL, charRoot.globalProfile)
+  state.layer = ns.PROFILE_LAYER_ACCOUNT
+  state.account = account
+
+  local classToken = GetPlayerClassToken()
+  if globalRoot.classLayerEnabled == false then
+    state.profile = account
+    return state
+  end
+  if not classToken then
+    -- Too early to know the class; render the account profile but resolve
+    -- again on the next settings apply.
+    state.profile = account
+    state.cacheable = false
+    return state
+  end
+
+  local classLayer = SeedClassLayer(globalRoot, classToken, account)
+  local view = {}
+  for sectionKey, value in pairs(account) do
+    if not CLASS_SECTION_SET[sectionKey] then
+      view[sectionKey] = value
+    end
+  end
+  for _, sectionKey in ipairs(CLASS_PROFILE_SECTIONS) do
+    view[sectionKey] = classLayer[sectionKey]
+  end
+
+  state.classToken = classToken
+  state.classLayer = classLayer
+  state.profile = view
+  return state
+end
+
+-- The settings view the HUD renders and the options UI edits. Nested edits
+-- land directly in the owning layer (account profile, class layer or
+-- character profile). Cheap after the first call: resolution happens only
+-- after a scope/profile/class-layer change.
 function DB:GetActiveProfile()
-  return self:GetProfile(self:GetActiveScope(), self:GetActiveProfileName())
+  self:EnsureInitialized()
+  local state = resolved
+  if state and state.globalRoot == SimpleUnitTextDB and state.charRoot == SimpleUnitTextCharDB then
+    return state.profile
+  end
+
+  state = BuildResolved(self)
+  resolved = state.cacheable and state or nil
+  return state.profile
+end
+
+-- Drops the cached view so the next GetActiveProfile() re-resolves it.
+function DB:InvalidateActiveProfile()
+  InvalidateResolved()
 end
 
 -- Options edit the authoritative profile in place. Validate at apply time,
 -- never during health/power rendering or ordinary settings reads.
 function DB:NormalizeActiveProfile()
+  SyncResolved()
   local profile = self:GetActiveProfile()
   NormalizeProfile(profile)
+  -- Normalization may have added missing sections to the view.
+  SyncResolved()
   return profile
+end
+
+-- Describes which stored layer an edit to sectionKey of the active profile
+-- lands in. layer is one of ns.PROFILE_LAYER_*.
+function DB:GetEditTarget(sectionKey)
+  local charRoot = self:GetCharacterRoot()
+  if charRoot.scope == ns.PROFILE_SCOPE_CHARACTER then
+    return {
+      layer = ns.PROFILE_LAYER_CHARACTER,
+      scope = ns.PROFILE_SCOPE_CHARACTER,
+      profileName = charRoot.charProfile,
+    }
+  end
+
+  if CLASS_SECTION_SET[sectionKey] and self:IsClassLayerActive() then
+    return {
+      layer = ns.PROFILE_LAYER_CLASS,
+      scope = ns.PROFILE_SCOPE_GLOBAL,
+      classToken = GetPlayerClassToken(),
+      profileName = charRoot.globalProfile,
+    }
+  end
+
+  return {
+    layer = ns.PROFILE_LAYER_ACCOUNT,
+    scope = ns.PROFILE_SCOPE_GLOBAL,
+    profileName = charRoot.globalProfile,
+  }
+end
+
+-- Summary of what the active view is built from, for the options UI.
+function DB:DescribeActiveProfile()
+  local charRoot = self:GetCharacterRoot()
+  local classActive = self:IsClassLayerActive()
+  return {
+    scope = charRoot.scope,
+    profileName = self:GetActiveProfileName(),
+    classToken = GetPlayerClassToken(),
+    classLayerEnabled = self:IsClassLayerEnabled(),
+    classLayerActive = classActive,
+    classSections = classActive and self:GetClassProfileSections() or {},
+  }
 end
 
 function DB:GetProfileNames(scope)
@@ -588,10 +967,29 @@ function DB:SetProfile(scope, profileName, profile)
     return nil, "Profile name is required."
   end
 
+  InvalidateResolved()
   local container = self:GetProfileContainer(scope)
   container[profileName] = ns.DeepCopy(profile or self:NewDefaultProfile())
   NormalizeProfile(container[profileName])
   return container[profileName]
+end
+
+-- Stores an imported profile and makes it active. Importing into the account
+-- scope also writes the class-owned sections into this character's class
+-- layer, so the HUD shows exactly what was exported.
+function DB:ImportProfile(scope, profileName, profile)
+  scope = scope == ns.PROFILE_SCOPE_CHARACTER and ns.PROFILE_SCOPE_CHARACTER or ns.PROFILE_SCOPE_GLOBAL
+  local stored, err = self:SetProfile(scope, profileName, profile)
+  if not stored then
+    return nil, err
+  end
+
+  self:SetActiveScope(scope)
+  self:SetActiveProfile(scope, profileName)
+  if scope == ns.PROFILE_SCOPE_GLOBAL and self:IsClassLayerEnabled() then
+    self:WriteClassSections(nil, stored)
+  end
+  return stored
 end
 
 function DB:DeleteProfile(scope, profileName)
@@ -609,6 +1007,7 @@ function DB:DeleteProfile(scope, profileName)
     return false, "That profile does not exist."
   end
 
+  InvalidateResolved()
   container[profileName] = nil
   if self:GetActiveProfileName(scope) == profileName then
     self:SetActiveProfile(scope, DEFAULT_PROFILE_NAME)
@@ -616,14 +1015,30 @@ function DB:DeleteProfile(scope, profileName)
   return true
 end
 
+-- Resets the stored profile only. In the account scope the class layer is
+-- left alone; use ResetClassProfile() for that.
 function DB:ResetProfile(scope, profileName)
   scope = scope or self:GetActiveScope()
   profileName = profileName or self:GetActiveProfileName(scope)
   return self:SetProfile(scope, profileName, self:NewDefaultProfile())
 end
 
+-- Plain settings copy of a profile as this character sees it: account
+-- profiles are overlaid with this character's class layer (when active), so
+-- export and "copy" capture what is on screen. Safe to serialize.
 function DB:GetProfileCopy(scope, profileName)
-  return ns.DeepCopy(self:GetProfile(scope, profileName))
+  scope = scope or self:GetActiveScope()
+  SyncResolved()
+  local copy = ns.DeepCopy(self:GetProfile(scope, profileName))
+  if scope ~= ns.PROFILE_SCOPE_CHARACTER and self:IsClassLayerEnabled() then
+    local layer = self:EnsureClassProfile()
+    if layer then
+      for _, sectionKey in ipairs(CLASS_PROFILE_SECTIONS) do
+        copy[sectionKey] = ns.DeepCopy(layer[sectionKey])
+      end
+    end
+  end
+  return copy
 end
 
 DB:Initialize()

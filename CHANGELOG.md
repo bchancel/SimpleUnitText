@@ -5,6 +5,7 @@
 - Improved HUD performance by refreshing only affected displays.
 - Reduced background updates while retaining Soul Fragments support.
 - Fixed secondary resource and specialization color overrides.
+- Secondary resource settings are now saved per class and shared automatically by every character of that class on the account (e.g. set up combo points once for all Rogues). Fonts, layout and health/power text stay in the account profile; character profiles still override everything. Existing settings are migrated automatically.
 
 ## v12.1.1
 

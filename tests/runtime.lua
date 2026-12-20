@@ -120,6 +120,7 @@ local newDefault = ns.DB.NewDefaultProfile
 ns.DB.NewDefaultProfile = function(self) count("defaults"); return newDefault(self) end
 emit("PLAYER_ENTERING_WORLD")
 local profile = ns.DB:GetActiveProfile()
+eq(profile.secondary, SimpleUnitTextDB.classProfiles.ROGUE.secondary, "runtime renders the rogue class layer")
 local pHP, pPow = ns.Addon.playerBlock.fontStrings[1], ns.Addon.playerBlock.fontStrings[2]
 local tHP, tPow = ns.Addon.targetBlock.fontStrings[1], ns.Addon.targetBlock.fontStrings[2]
 local secondary = ns.Addon.secondaryFrame.fontStrings[2]

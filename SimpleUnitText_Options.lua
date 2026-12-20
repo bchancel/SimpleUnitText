@@ -1401,7 +1401,11 @@ function ConfigWindow:CreateGeneralPage()
       return GetProfile().visibility.showSecondary == true and GetProfile().secondary.enabled == true
     end,
     function(checked)
-      GetProfile().visibility.showSecondary = checked
+      -- secondary.enabled is the per-class switch (class layer); keep the
+      -- account-wide visibility flag on so other classes keep their choice.
+      if checked then
+        GetProfile().visibility.showSecondary = true
+      end
       GetProfile().secondary.enabled = checked
     end
   )
@@ -2327,12 +2331,27 @@ function ConfigWindow:CreateProfilesPage()
     ))
   end
 
+  if ns.ProfilesUI then
+    page.classBox = ns.ProfilesUI:CreateClassSection(content, 10, -476, {
+      CreateSectionBox = CreateSectionBox,
+      MakeFlatSection = MakeFlatSection,
+      CreateLabel = CreateLabel,
+      CreateButton = CreateButton,
+      CreateToggle = CreateToggle,
+      ApplyAndRefresh = ApplyAndRefresh,
+      width = PAGE_SECTION_WIDTH,
+    })
+  end
+
   page.refresh = function(self)
     self.scopeBox:refresh()
     self.manageBox:refresh()
+    if self.classBox then
+      self.classBox:refresh()
+    end
   end
 
-  content:SetHeight(480)
+  content:SetHeight(page.classBox and 700 or 480)
   self.pages.profiles = page
 end
 
