@@ -16,4 +16,8 @@ SimpleUnitText_Export.lua
 SimpleUnitText_Runtime.lua
 SimpleUnitText_Events.lua
 SimpleUnitText_ProfilesUI.lua
+SimpleUnitText_UIWidgets.lua
+SimpleUnitText_OptionsColor.lua
 SimpleUnitText_Options.lua
+SimpleUnitText_OptionsPages.lua
+SimpleUnitText_OptionsProfiles.lua
