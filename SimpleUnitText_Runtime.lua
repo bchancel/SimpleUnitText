@@ -1477,12 +1477,19 @@ SlashCmdList.SIMPLEUNITTEXT = function(message)
     return
   end
 
+  if message == "features" then
+    for _, line in ipairs(ns.Features.Describe()) do
+      print("SimpleUnitText: " .. line)
+    end
+    return
+  end
+
   if message == "" or message == "config" or message == "options" or message == "import" then
     Addon:OpenConfig(message == "import" and "import_export" or nil)
     return
   end
 
-  print("SimpleUnitText: /sut | /sut layout | /sut export | /sut reset")
+  print("SimpleUnitText: /sut | /sut layout | /sut export | /sut reset | /sut features")
 end
 
 function SimpleUnitText_ApplySettings()

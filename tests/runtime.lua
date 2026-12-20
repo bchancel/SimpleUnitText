@@ -51,7 +51,7 @@ end
 UIParent = widget()
 SlashCmdList = {}
 STANDARD_TEXT_FONT = "font"
-Enum = { LuaCurveType = { Linear = 1, Step = 2 }, PowerType = { Mana = 0, Energy = 3, ComboPoints = 4, HolyPower = 9, Chi = 12, SoulShards = 7 } }
+Enum = { SecretTag = { Quantity = 1 }, LuaCurveType = { Linear = 1, Step = 2 }, PowerType = { Mana = 0, Energy = 3, ComboPoints = 4, HolyPower = 9, Chi = 12, SoulShards = 7 } }
 function CreateColor(r, g, b, a)
   return { r = r, g = g, b = b, a = a or 1, GetRGBA = function(self) return self.r, self.g, self.b, self.a end }
 end
@@ -161,7 +161,7 @@ local function step(delta)
 end
 local ns = {}
 for _, file in ipairs({
-  "SimpleUnitText.lua", "SimpleUnitText_Snap.lua", "SimpleUnitText_Layout.lua", "SimpleUnitText_Formats.lua",
+  "SimpleUnitText.lua", "SimpleUnitText_Features.lua", "SimpleUnitText_Snap.lua", "SimpleUnitText_Layout.lua", "SimpleUnitText_Formats.lua",
   "SimpleUnitText_Visibility.lua", "SimpleUnitText_DB.lua", "SimpleUnitText_Anchors.lua", "SimpleUnitText_Curves.lua",
   "SimpleUnitText_Elements.lua", "SimpleUnitText_Runtime.lua", "SimpleUnitText_Events.lua",
 }) do
@@ -368,6 +368,44 @@ eq(render("AUTO", "playerPower"), "60", "player power AUTO keeps old behavior")
 eq(render("PERCENT_SIGN", "playerPower"), "60%", "player power percent sign")
 profile.elements.targetPower.format = "PERCENT"
 
+-- 12.1.x clients have no Enum.SecretTag.Quantity, so the abbreviatedNumbers
+-- feature flag is off: no Blizzard number formatter is created (FormatNumber
+-- rejects Secret values there) and the presets show full numbers through
+-- SetFormattedText instead.
+local savedSecretTag = Enum.SecretTag
+local formattersMade = 0
+local realRuleFormatter = C_StringUtil.CreateNumericRuleFormatter
+local realAbbreviatedFormatter = C_StringUtil.CreateAbbreviatedNumberFormatter
+C_StringUtil.CreateNumericRuleFormatter = function(...) formattersMade = formattersMade + 1; return realRuleFormatter(...) end
+C_StringUtil.CreateAbbreviatedNumberFormatter = function(...) formattersMade = formattersMade + 1; return realAbbreviatedFormatter(...) end
+Enum.SecretTag = nil
+eq(ns.Features.IsEnabled("abbreviatedNumbers"), false, "flag off without the Quantity tag")
+eq(render("CURRENT"), "1840000", "12.1: current shows the full number")
+eq(render("CURRENT_MAX"), "1840000 / 2000000", "12.1: current/max full numbers")
+eq(render("PERCENT_CURRENT"), "80  1840000", "12.1: percent + current full number")
+eq(render("MISSING"), "-160000", "12.1: missing full number")
+state.health = state.healthMax
+local realHealthPercent = UnitHealthPercent
+UnitHealthPercent = function(_, _, curve) return curve and curve:Evaluate(1) or 1 end
+render("MISSING")
+eq(pHP.alpha, 0, "12.1: missing at full health hidden by the alpha curve")
+UnitHealthPercent = realHealthPercent
+state.health = 1840000
+render("MISSING")
+eq(pHP.alpha, 1, "12.1: missing below full visible")
+eq(render("PERCENT"), "80", "12.1: percent unchanged")
+eq(formattersMade, 0, "12.1: no number formatter created")
+assert(ns.Formats.GetPresetLabel("CURRENT"):find("1840212", 1, true), "12.1: preset label shows a full number")
+assert(ns.Formats.EstimateChars("CURRENT_MAX") > 13, "12.1: wider auto width for full numbers")
+Enum.SecretTag = savedSecretTag
+eq(ns.Features.IsEnabled("abbreviatedNumbers"), true, "flag on with the Quantity tag")
+eq(render("CURRENT"), "1.84M", "12.2: abbreviation back on")
+eq(ns.Formats.GetPresetLabel("CURRENT"), "Current  (1.84M)", "12.2: abbreviated label")
+C_StringUtil.CreateNumericRuleFormatter = realRuleFormatter
+C_StringUtil.CreateAbbreviatedNumberFormatter = realAbbreviatedFormatter
+profile.elements.playerHealth.format = "PERCENT"
+ns.RefreshAddon()
+
 -- Hot path: a health event reformats one element and builds nothing.
 profile.elements.playerHealth.format = "CURRENT"
 ns.RefreshAddon(); resetCounts()
@@ -422,6 +460,15 @@ assert(absorbFs.text:find("+24.1k", 1, true) and absorbFs.text:find("-5.0k", 1, 
 profile.elements.playerAbsorb.format = "FULL"
 ns.RefreshAddon()
 assert(absorbFs.text:find("+24100", 1, true), "full shield number: " .. absorbFs.text)
+profile.elements.playerAbsorb.format = "SHORT"
+Enum.SecretTag = nil
+ns.RefreshAddon()
+assert(absorbFs.text:find("+24100", 1, true) and not absorbFs.text:find("24.1k", 1, true), "12.1: short shields fall back to full numbers: " .. absorbFs.text)
+Enum.SecretTag = savedSecretTag
+ns.RefreshAddon()
+assert(absorbFs.text:find("+24.1k", 1, true), "12.2: short shields abbreviated again: " .. absorbFs.text)
+profile.elements.playerAbsorb.format = "FULL"
+ns.RefreshAddon()
 resetCounts()
 emit("UNIT_HEALTH", "player"); step()
 eq(counts.absorb, nil, "health events do not read shields")
@@ -509,6 +556,12 @@ state.stagger = 15300
 local tickerCount = #tickers
 emit("PLAYER_SPECIALIZATION_CHANGED", "player")
 eq(secondary.text, "15.3k", "stagger amount abbreviated")
+Enum.SecretTag = nil
+ns.RefreshAddon()
+eq(secondary.text, "15300", "12.1: stagger shows the full number")
+Enum.SecretTag = savedSecretTag
+ns.RefreshAddon()
+eq(secondary.text, "15.3k", "12.2: stagger abbreviated again")
 eq(#tickers, tickerCount + 1, "stagger uses the fallback ticker")
 resetCounts(); state.stagger = 0
 tickers[#tickers].callback(); step()

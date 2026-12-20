@@ -11,6 +11,11 @@
 - Only pass Secret values directly into Blizzard APIs/widgets that are documented or already proven safe for redisplay.
 - When a display transform is needed, prefer Blizzard curve objects (`CurveConstants`, `C_CurveUtil.CreateCurve`, `C_CurveUtil.CreateColorCurve`) over custom Lua math.
 
+## Client Feature Flags
+- One build supports 12.1.x and 12.2. Gate anything a newer client adds behind `ns.Features` (`SimpleUnitText_Features.lua`): detect the capability itself (an API, enum or tag), never a version number, and give the older client a working fallback.
+- `abbreviatedNumbers` (12.2.0, `Enum.SecretTag.Quantity`): only then may Secret values go to `NumericFormatter:FormatNumber`. Without it presets show full numbers through `SetFormattedText`.
+- Read flags at settings time, not in the render path. Tests cover both states.
+
 ## Display Rules
 - Health and mana recoloring should flow through color curves, not manual percent thresholds.
 - Secondary-resource redisplay should stay in the display lane: direct redisplay or Blizzard curve-based remapping only.

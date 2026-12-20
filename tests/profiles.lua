@@ -41,7 +41,7 @@ local function login(class, savedGlobal, savedChar)
   _G.SimpleUnitText = nil
   SimpleUnitTextDB, SimpleUnitTextCharDB = nil, nil
   local ns = {}
-  for _, file in ipairs({ "SimpleUnitText.lua", "SimpleUnitText_Snap.lua", "SimpleUnitText_Layout.lua", "SimpleUnitText_Formats.lua", "SimpleUnitText_Visibility.lua", "SimpleUnitText_DB.lua", "SimpleUnitText_Export.lua", "SimpleUnitText_ProfilesUI.lua" }) do
+  for _, file in ipairs({ "SimpleUnitText.lua", "SimpleUnitText_Features.lua", "SimpleUnitText_Snap.lua", "SimpleUnitText_Layout.lua", "SimpleUnitText_Formats.lua", "SimpleUnitText_Visibility.lua", "SimpleUnitText_DB.lua", "SimpleUnitText_Export.lua", "SimpleUnitText_ProfilesUI.lua" }) do
     assert(loadfile(file))("SimpleUnitText", ns)
   end
   ns = _G.SimpleUnitText

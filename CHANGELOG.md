@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Works on 12.1.7 and 12.2 from one build. Short numbers (1.84M, +24.1k, Stagger 15.3k) turn on automatically on 12.2; on 12.1.7 those presets show full numbers instead of blank text. `/sut features` lists which client features are active. Added 12.1.7 (120107) to the TOC.
+
 - Every HUD line is now its own small window: player health, player power, player shields, target name, target health, target power and the secondary resource can each be enabled and placed on their own. Unlock the HUD (options open) to see outlines; drag to move, drop near another element to snap and attach it, drag a group's first element (or Ctrl-drag any member) to move the whole group, Shift-drag to place without snapping. New Layout page with anchor target, points, offsets, detach and reset per element, plus HUD scale and snap distance.
 - Existing layouts are converted automatically and look the same (player health keeps the old position, the other lines are attached with the old gaps). A copy of the old layout settings is kept in the SavedVariables. Old export strings still import.
 - Text format presets for health and power: Percent, Percent %, Current (1.84M), Current / Max, Percent + Current, Missing (-540k), full number. Defaults are unchanged.

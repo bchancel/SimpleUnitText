@@ -17,6 +17,11 @@ local _, ns = ...
 -- Every preset offered below only combines those APIs. A value without the
 -- Quantity tag (none of the values used here, per the docs) must not be
 -- given to FormatNumber; such a preset would not be offered for that element.
+--
+-- 12.1.x has no Quantity tag and FormatNumber rejects Secret values from
+-- addon code. Formatters are therefore gated on the "abbreviatedNumbers"
+-- feature flag (SimpleUnitText_Features.lua): without it GetFormatter returns
+-- nil and every preset uses its full-number format string instead.
 
 ns.Formats = ns.Formats or {}
 local Formats = ns.Formats
@@ -88,14 +93,39 @@ local PRESET_CHARS = {
   FULL = 7,
 }
 
+-- Labels and widths for presets that show full numbers while the client
+-- lacks the "abbreviatedNumbers" feature (12.1.x).
+local FULL_NUMBER_LABELS = {
+  CURRENT = "Current  (1840212)",
+  CURRENT_MAX = "Current / Max  (1840212 / 4380000)",
+  PERCENT_CURRENT = "Percent + Current  (87  1840212)",
+  MISSING = "Missing  (-540000)",
+  SHORT = "Short  (+24100, short numbers from 12.2)",
+}
+
+local FULL_NUMBER_CHARS = {
+  CURRENT = 8,
+  CURRENT_MAX = 17,
+  PERCENT_CURRENT = 12,
+  MISSING = 8,
+  SHORT = 7,
+}
+
+local function AbbreviationAvailable()
+  return ns.Features.IsEnabled("abbreviatedNumbers")
+end
+
 function Formats.GetPresetLabel(key)
+  if not AbbreviationAvailable() and FULL_NUMBER_LABELS[key] then
+    return FULL_NUMBER_LABELS[key]
+  end
   return presetLabels[key] or tostring(key or "")
 end
 
 function Formats.GetPresetEntries(listKey)
   local entries = {}
   for _, key in ipairs(Formats.PRESET_LISTS[listKey] or {}) do
-    entries[#entries + 1] = { key = key, label = presetLabels[key] or key }
+    entries[#entries + 1] = { key = key, label = Formats.GetPresetLabel(key) }
   end
   return entries
 end
@@ -127,6 +157,9 @@ function Formats.GetFormatString(preset, hasFormatter)
 end
 
 function Formats.EstimateChars(preset)
+  if not AbbreviationAvailable() and FULL_NUMBER_CHARS[preset] then
+    return FULL_NUMBER_CHARS[preset]
+  end
   return PRESET_CHARS[preset] or 4
 end
 
@@ -238,6 +271,9 @@ end
 -- Falls back to the locale AbbreviatedNumberFormatter (no prefix, never
 -- empty), or nil when the client offers neither.
 function Formats.GetFormatter(kind)
+  if not AbbreviationAvailable() then
+    return nil, false, false
+  end
   local cached = formatterCache[kind]
   if cached then
     return cached.formatter, cached.emptiesAtZero, cached.includesPrefix

@@ -135,6 +135,7 @@ end
 local ns = {}
 for _, file in ipairs({
   "SimpleUnitText.lua",
+  "SimpleUnitText_Features.lua",
   "SimpleUnitText_UITheme.lua",
   "SimpleUnitText_Snap.lua",
   "SimpleUnitText_Layout.lua",
