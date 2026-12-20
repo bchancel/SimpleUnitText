@@ -8,10 +8,13 @@ local dirty = {}
 local pending = false
 local configured = false
 local visibility
+local show = {}
 local showSecondary = false
 local secondaryToken
 local playerPowerToken
-local fragmentTicker
+local secondaryTicker
+local visibilityRules = false
+local statusText = false
 
 local function Flush()
   frame:SetScript("OnUpdate", nil)
@@ -32,11 +35,14 @@ local function Queue(method, refreshColor)
 end
 
 local function QueueTarget(refreshColor)
-  if visibility.showTargetHP then
+  if show.targetHealth then
     Queue("UpdateTargetHealth", refreshColor)
   end
-  if visibility.showTargetPower then
+  if show.targetPower then
     Queue("UpdateTargetPower", refreshColor)
+  end
+  if show.targetName then
+    Queue("UpdateTargetName", refreshColor)
   end
 end
 
@@ -46,7 +52,7 @@ local function QueueSecondary()
   end
 end
 
-local function PollFragments()
+local function PollSecondary()
   QueueSecondary()
 end
 
@@ -61,10 +67,30 @@ local function RegisterUnits(event, player, target)
   end
 end
 
-function Events:Configure(profile, secondaryEnabled, resourceDefinition)
+local function RegisterGlobal(event, enabled)
+  if enabled then
+    frame:RegisterEvent(event)
+  else
+    frame:UnregisterEvent(event)
+  end
+end
+
+-- options: { showSecondary, resourceDefinition, statusText }
+function Events:Configure(profile, options)
+  options = options or {}
   visibility = profile.visibility
-  showSecondary = secondaryEnabled
+  local Layout = ns.Layout
+  show.playerHealth = Layout.IsEnabled(profile, "playerHealth")
+  show.playerPower = Layout.IsEnabled(profile, "playerPower")
+  show.playerAbsorb = Layout.IsEnabled(profile, "playerAbsorb")
+  show.targetName = Layout.IsEnabled(profile, "targetName")
+  show.targetHealth = Layout.IsEnabled(profile, "targetHealth")
+  show.targetPower = Layout.IsEnabled(profile, "targetPower")
+  showSecondary = options.showSecondary == true
+  local resourceDefinition = options.resourceDefinition
   secondaryToken = resourceDefinition and resourceDefinition.powerToken
+  statusText = options.statusText == true
+  visibilityRules = ns.Visibility.HasRules(visibility)
   local _
   _, playerPowerToken = UnitPowerType("player")
   configured = true
@@ -76,26 +102,39 @@ function Events:Configure(profile, secondaryEnabled, resourceDefinition)
   frame:SetScript("OnUpdate", nil)
   pending = false
 
-  RegisterUnits("UNIT_HEALTH", visibility.showPlayerHP, visibility.showTargetHP)
-  RegisterUnits("UNIT_MAXHEALTH", visibility.showPlayerHP, visibility.showTargetHP)
-  RegisterUnits("UNIT_POWER_UPDATE", visibility.showPlayerPower or showSecondary, visibility.showTargetPower)
-  RegisterUnits("UNIT_POWER_FREQUENT", visibility.showPlayerPower or showSecondary, visibility.showTargetPower)
-  RegisterUnits("UNIT_MAXPOWER", visibility.showPlayerPower or showSecondary, visibility.showTargetPower)
+  local targetAny = show.targetHealth or show.targetPower or show.targetName
+  RegisterUnits("UNIT_HEALTH", show.playerHealth, show.targetHealth)
+  RegisterUnits("UNIT_MAXHEALTH", show.playerHealth, show.targetHealth)
+  RegisterUnits("UNIT_POWER_UPDATE", show.playerPower or showSecondary, show.targetPower)
+  RegisterUnits("UNIT_POWER_FREQUENT", show.playerPower or showSecondary, show.targetPower)
+  RegisterUnits("UNIT_MAXPOWER", show.playerPower or showSecondary, show.targetPower)
   RegisterUnits("UNIT_POWER_POINT_CHARGE", showSecondary, false)
-  RegisterUnits("UNIT_DISPLAYPOWER", true, visibility.showTargetPower)
-  RegisterUnits("UNIT_FACTION", false, visibility.showTargetHP)
-  RegisterUnits("UNIT_NAME_UPDATE", false, visibility.showTargetHP or visibility.showTargetPower)
-  RegisterUnits("UNIT_FLAGS", visibility.showPlayerHP, visibility.showTargetHP)
-  RegisterUnits("UNIT_CONNECTION", visibility.showPlayerHP or visibility.showPlayerPower, visibility.showTargetHP or visibility.showTargetPower)
+  RegisterUnits("UNIT_DISPLAYPOWER", true, show.targetPower)
+  RegisterUnits("UNIT_FACTION", false, show.targetHealth or show.targetName)
+  RegisterUnits("UNIT_NAME_UPDATE", false, targetAny)
+  RegisterUnits("UNIT_FLAGS", show.playerHealth, show.targetHealth)
+  RegisterUnits("UNIT_CONNECTION", show.playerHealth or show.playerPower, targetAny)
+  RegisterUnits("UNIT_ABSORB_AMOUNT_CHANGED", show.playerAbsorb, false)
+  RegisterUnits("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", show.playerAbsorb, false)
+  RegisterUnits("UNIT_LEVEL", false, show.targetName)
+  RegisterUnits("UNIT_CLASSIFICATION_CHANGED", false, show.targetName)
+  RegisterUnits("UNIT_ENTERED_VEHICLE", visibilityRules, false)
+  RegisterUnits("UNIT_EXITED_VEHICLE", visibilityRules, false)
+  RegisterGlobal("PLAYER_REGEN_DISABLED", visibilityRules)
+  RegisterGlobal("PLAYER_REGEN_ENABLED", visibilityRules)
+  RegisterGlobal("PET_BATTLE_OPENING_START", visibilityRules)
+  RegisterGlobal("PET_BATTLE_CLOSE", visibilityRules)
+  RegisterGlobal("PLAYER_DEAD", statusText and show.playerHealth)
 
-  -- Preserve the existing fragment fallback cadence. It never refreshes the
-  -- main HUD and is cancelled as soon as this secondary display is disabled.
-  local needsFragmentTicker = showSecondary and secondaryToken == "SOUL_FRAGMENTS"
-  if needsFragmentTicker and not fragmentTicker then
-    fragmentTicker = C_Timer.NewTicker(0.25, PollFragments)
-  elseif not needsFragmentTicker and fragmentTicker then
-    fragmentTicker:Cancel()
-    fragmentTicker = nil
+  -- Fallback cadence for resources without reliable event coverage (Soul
+  -- Fragments, Stagger). It never refreshes the other elements and is
+  -- cancelled as soon as that secondary display is disabled.
+  local needsTicker = showSecondary and resourceDefinition ~= nil and resourceDefinition.needsTicker == true
+  if needsTicker and not secondaryTicker then
+    secondaryTicker = C_Timer.NewTicker(0.25, PollSecondary)
+  elseif not needsTicker and secondaryTicker then
+    secondaryTicker:Cancel()
+    secondaryTicker = nil
   end
 end
 
@@ -125,22 +164,42 @@ frame:SetScript("OnEvent", function(_, event, unit, powerToken)
   if event == "PLAYER_TARGET_CHANGED" then
     QueueTarget(true)
     QueueSecondary()
+    if visibilityRules then
+      Queue("RefreshVisibility")
+    end
+  elseif event == "PLAYER_REGEN_DISABLED" then
+    -- InCombatLockdown() can still be false while this event runs.
+    Addon:UpdateVisibility(true)
+  elseif event == "PLAYER_REGEN_ENABLED" then
+    Addon:UpdateVisibility(false)
+  elseif event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITED_VEHICLE"
+    or event == "PET_BATTLE_OPENING_START" or event == "PET_BATTLE_CLOSE"
+  then
+    Queue("RefreshVisibility")
   elseif event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
     Addon:RefreshPresentation()
+  elseif event == "PLAYER_DEAD" then
+    Queue("UpdatePlayerHealth", true)
   elseif event == "UNIT_POWER_POINT_CHARGE" then
     -- Unit-scoped registration already selects player; do not inspect this
     -- event's potentially restricted payload.
     QueueSecondary()
+  elseif event == "UNIT_ABSORB_AMOUNT_CHANGED" or event == "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" then
+    Queue("UpdatePlayerAbsorb")
+  elseif event == "UNIT_LEVEL" or event == "UNIT_CLASSIFICATION_CHANGED" then
+    if show.targetName then
+      Queue("UpdateTargetName", true)
+    end
   elseif event == "UNIT_FACTION" or event == "UNIT_NAME_UPDATE" then
     QueueTarget(true)
   elseif event == "UNIT_DISPLAYPOWER" then
-    if visibility.showTargetPower then
+    if show.targetPower then
       Queue("UpdateTargetPower", true)
     end
   elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_FLAGS" then
-    if unit == "player" and visibility.showPlayerHP then
-      Queue("UpdatePlayerHealth")
-    elseif unit == "target" and visibility.showTargetHP then
+    if unit == "player" and show.playerHealth then
+      Queue("UpdatePlayerHealth", event == "UNIT_FLAGS" and statusText)
+    elseif unit == "target" and show.targetHealth then
       Queue("UpdateTargetHealth", event == "UNIT_FLAGS")
     end
     if secondaryToken == "SOUL_FRAGMENTS" then
@@ -150,20 +209,20 @@ frame:SetScript("OnEvent", function(_, event, unit, powerToken)
     if unit == "target" then
       QueueTarget(true)
     else
-      if visibility.showPlayerHP then Queue("UpdatePlayerHealth", true) end
-      if visibility.showPlayerPower then Queue("UpdatePlayerPower", true) end
+      if show.playerHealth then Queue("UpdatePlayerHealth", true) end
+      if show.playerPower then Queue("UpdatePlayerPower", true) end
     end
   elseif event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT" or event == "UNIT_MAXPOWER" then
     if unit == "player" then
       -- powerToken is public event metadata, not the numeric power value.
-      if visibility.showPlayerPower and (not powerToken or powerToken == playerPowerToken) then
+      if show.playerPower and (not powerToken or powerToken == playerPowerToken) then
         Queue("UpdatePlayerPower")
       end
       if not powerToken or powerToken == secondaryToken or secondaryToken == "SOUL_FRAGMENTS" then
         QueueSecondary()
       end
     elseif unit == "target" then
-      if visibility.showTargetPower then Queue("UpdateTargetPower") end
+      if show.targetPower then Queue("UpdateTargetPower") end
       if secondaryToken == "SOUL_FRAGMENTS" then QueueSecondary() end
     end
   end

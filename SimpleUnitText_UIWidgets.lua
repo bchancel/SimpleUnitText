@@ -688,7 +688,9 @@ function Widgets.CreateSettingsGrid(parent, title, definitions, options)
   end
 
   function grid:Layout()
-    local width = self:GetWidth() or 0
+    -- Prefer the width the page measured from the window size: anchored
+    -- frames report 0 or a stale width until their rects are resolved.
+    local width = self._sutLayoutWidth or self:GetWidth() or 0
     if width < 10 then
       return
     end
@@ -762,6 +764,34 @@ function Widgets.CreateSettingsGrid(parent, title, definitions, options)
     self:Layout()
   end)
   return grid
+end
+
+-- Pushes the page's content width down a stack/grid tree so two-column grids
+-- lay out correctly before the client has resolved anchored sizes.
+function Widgets.SetLayoutWidth(item, width)
+  if not item then
+    return
+  end
+  item._sutLayoutWidth = width
+  for _, child in ipairs(item.items or {}) do
+    Widgets.SetLayoutWidth(child, width)
+  end
+end
+
+-- Re-runs grid layout and stacking for a tree (window resize).
+function Widgets.RelayoutTree(item)
+  if not item then
+    return
+  end
+  for _, child in ipairs(item.items or {}) do
+    Widgets.RelayoutTree(child)
+  end
+  if item.entries and item.Layout then
+    item:Layout()
+  end
+  if item.Restack then
+    item:Restack()
+  end
 end
 
 --------------------------------------------------------------------------------

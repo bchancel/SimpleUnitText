@@ -250,3 +250,24 @@ function Curves.GetAbsoluteRatioCurve(maxValue)
   Curves.discreteCache[cacheKey] = curve
   return curve
 end
+
+-- Numeric Step curve on the 0..1 percentage: 1 below full, 0 at exactly
+-- 100%. Evaluated by UnitHealthPercent/UnitPowerPercent and handed to
+-- FontString:SetAlpha, so "hide when full" is decided inside the curve and
+-- never by a Lua comparison on the (Secret) value.
+function Curves.GetFullHideAlphaCurve()
+  if Curves.discreteCache.fullHideAlpha then
+    return Curves.discreteCache.fullHideAlpha
+  end
+  if not (C_CurveUtil and C_CurveUtil.CreateCurve) then
+    return nil
+  end
+  local curve = C_CurveUtil.CreateCurve()
+  if curve.SetType and Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step then
+    curve:SetType(Enum.LuaCurveType.Step)
+  end
+  curve:AddPoint(0, 1)
+  curve:AddPoint(1, 0)
+  Curves.discreteCache.fullHideAlpha = curve
+  return curve
+end

@@ -2,6 +2,9 @@ local _, ns = ...
 
 ns.Addon = ns.Addon or {}
 local Addon = ns.Addon
+local Formats = ns.Formats
+local Layout = ns.Layout
+local ElementFrames = ns.ElementFrames
 
 local resourceEntries = {
   { key = "AUTO", label = "Auto Detect" },
@@ -10,6 +13,9 @@ local resourceEntries = {
   { key = "CHI", label = "Chi" },
   { key = "SOUL_FRAGMENTS", label = "Soul Fragments" },
   { key = "SOUL_SHARDS", label = "Soul Shards" },
+  { key = "ARCANE_CHARGES", label = "Arcane Charges" },
+  { key = "ESSENCE", label = "Essence" },
+  { key = "STAGGER", label = "Stagger" },
 }
 
 local resourceDefinitions = {
@@ -56,6 +62,8 @@ local resourceDefinitions = {
       [1480] = true,
     },
     useLiveAutoMax = true,
+    -- No reliable event coverage: refreshed by a scoped 0.25 s ticker.
+    needsTicker = true,
   },
   SOUL_SHARDS = {
     label = "Soul Shards",
@@ -66,66 +74,64 @@ local resourceDefinitions = {
       WARLOCK = true,
     },
   },
+  ARCANE_CHARGES = {
+    label = "Arcane Charges",
+    enumKey = "ArcaneCharges",
+    powerToken = "ARCANE_CHARGES",
+    defaultMax = 4,
+    allowedClasses = {
+      MAGE = true,
+    },
+    allowedSpecIDs = {
+      [62] = true,
+    },
+  },
+  ESSENCE = {
+    label = "Essence",
+    enumKey = "Essence",
+    powerToken = "ESSENCE",
+    defaultMax = 5,
+    allowedClasses = {
+      EVOKER = true,
+    },
+  },
+  STAGGER = {
+    label = "Stagger",
+    powerToken = "STAGGER",
+    -- Stagger is an amount of damage, not a count: always shown through the
+    -- number formatter (UnitStagger is Quantity-tagged), never scaled and
+    -- without a "/ max" suffix (there is no matching max value).
+    amount = true,
+    allowedClasses = {
+      MONK = true,
+    },
+    allowedSpecIDs = {
+      [268] = true,
+    },
+    -- Stagger changes every tick without a unit event; scoped ticker.
+    needsTicker = true,
+    fallbackColor = { 0.52, 1.00, 0.52 },
+  },
 }
 
 ns.secondaryResourceEntries = resourceEntries
+ns.secondaryResourceDefinitions = resourceDefinitions
 
-local parent = CreateFrame("Frame", "SimpleUnitTextFrame", UIParent)
-parent:SetClampedToScreen(false)
-parent:SetMovable(true)
+local frames = ElementFrames.frames
+local holder = ElementFrames.holder
+local pHP = frames.playerHealth.fs
+local pPow = frames.playerPower.fs
+local pAbsorb = frames.playerAbsorb.fs
+local tName = frames.targetName.fs
+local tHP = frames.targetHealth.fs
+local tPow = frames.targetPower.fs
+local secondaryFrame = frames.secondary
+local secondaryLabel = secondaryFrame.label
+local secondaryValue = secondaryFrame.value
 
-local secondaryFrame = CreateFrame("Frame", "SimpleUnitTextSecondaryFrame", UIParent)
-secondaryFrame:SetClampedToScreen(false)
-secondaryFrame:SetMovable(true)
-
-local playerBlock = CreateFrame("Frame", nil, parent)
-local targetBlock = CreateFrame("Frame", nil, parent)
-playerBlock:EnableMouse(false)
-targetBlock:EnableMouse(false)
-
-parent.bg = parent:CreateTexture(nil, "BACKGROUND")
-parent.bg:SetAllPoints(true)
-parent.bg:SetColorTexture(0, 0, 0, 0)
-
-secondaryFrame.bg = secondaryFrame:CreateTexture(nil, "BACKGROUND")
-secondaryFrame.bg:SetAllPoints(true)
-secondaryFrame.bg:SetColorTexture(0, 0, 0, 0)
-
-local function CreatePlacementOutline(frame, labelText)
-  local outline = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-  outline:SetAllPoints(true)
-  outline:SetBackdrop({
-    bgFile = "Interface\\Buttons\\WHITE8x8",
-    edgeFile = "Interface\\Buttons\\WHITE8x8",
-    edgeSize = 2,
-  })
-  outline:SetBackdropColor(0, 0, 0, 0)
-  outline:SetBackdropBorderColor(0.34, 0.86, 0.56, 0.95)
-  outline:SetFrameLevel(frame:GetFrameLevel() + 20)
-
-  outline.label = outline:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  outline.label:SetPoint("TOPLEFT", 7, -6)
-  outline.label:SetText(labelText)
-  outline.label:SetTextColor(0.34, 0.86, 0.56, 1)
-  outline:Hide()
-  return outline
-end
-
-parent.placementOutline = CreatePlacementOutline(parent, "MAIN HUD - DRAG")
-secondaryFrame.placementOutline = CreatePlacementOutline(secondaryFrame, "SECONDARY - DRAG")
-
-local pHP = playerBlock:CreateFontString(nil, "OVERLAY")
-local pPow = playerBlock:CreateFontString(nil, "OVERLAY")
-local tHP = targetBlock:CreateFontString(nil, "OVERLAY")
-local tPow = targetBlock:CreateFontString(nil, "OVERLAY")
-
-local secondaryLabel = secondaryFrame:CreateFontString(nil, "OVERLAY")
-local secondaryValue = secondaryFrame:CreateFontString(nil, "OVERLAY")
-
-Addon.frame = parent
+Addon.frames = frames
+Addon.holder = holder
 Addon.secondaryFrame = secondaryFrame
-Addon.playerBlock = playerBlock
-Addon.targetBlock = targetBlock
 
 local compiledState = {
   playerHpCurve = nil,
@@ -142,7 +148,11 @@ local compiledState = {
   secondaryColorCurve = nil,
   secondaryColorOverrideCurves = {},
   secondaryColorSpecOverrideCurves = {},
+  -- Per element: settings-time choices (preset, format string, formatter,
+  -- curves) plus plain booleans; never resource values.
+  elements = {},
 }
+Addon.compiledState = compiledState
 
 local DEFAULT_SECONDARY_MAX_VALUE = 5
 
@@ -152,31 +162,24 @@ local function ApplyTextStyle(fontString, style)
   end
 
   fontString:SetFont(style.fontFile or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", tonumber(style.size) or 12, style.flags or "")
-  fontString:SetShadowOffset(0, 0)
-  fontString:SetShadowColor(0, 0, 0, 0)
+  local shadow = compiledState.shadow
+  if shadow then
+    fontString:SetShadowOffset(shadow.x, shadow.y)
+    fontString:SetShadowColor(0, 0, 0, shadow.alpha)
+  else
+    fontString:SetShadowOffset(0, 0)
+    fontString:SetShadowColor(0, 0, 0, 0)
+  end
 end
 
-local function SetMovableState(frame, locked, anchorTable)
-  if locked then
-    frame:RegisterForDrag()
-    frame:SetScript("OnDragStart", nil)
-    frame:SetScript("OnDragStop", nil)
-    frame:EnableMouse(false)
-    return
+-- SetFormattedText accepts Secret arguments (AllowedWhenTainted); the values
+-- are never inspected here.
+local function SetFormatted(fontString, formatText, ...)
+  if pcall(fontString.SetFormattedText, fontString, formatText, ...) then
+    return true
   end
-
-  frame:EnableMouse(true)
-  frame:RegisterForDrag("LeftButton")
-  frame:SetScript("OnDragStart", function(self)
-    if InCombatLockdown and InCombatLockdown() then
-      return
-    end
-    self:StartMoving()
-  end)
-  frame:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-    ns.Anchors.SaveToScreenCenter(self, anchorTable)
-  end)
+  fontString:SetText("")
+  return false
 end
 
 local function IsConfigWindowOpen()
@@ -580,50 +583,233 @@ local function SafeSetColorFromCurve(fontString, curve, evaluator, ...)
   return true
 end
 
-local function SetHealthPercentText(fontString, unit)
-  if not UnitHealthPercent then
-    fontString:SetText("??")
-    return
-  end
+--------------------------------------------------------------------------------
+-- Value renderers. One function per preset, chosen at settings time; each
+-- hands the (possibly Secret) values straight to Blizzard's formatter and
+-- FontString setters.
+--------------------------------------------------------------------------------
 
+local function HealthPercent(unit)
   local scaleTo100 = GetScaleTo100()
   if scaleTo100 then
-    ns.SafeSetFormattedText(fontString, "%.0f", UnitHealthPercent(unit, false, scaleTo100))
-    return
+    return UnitHealthPercent(unit, false, scaleTo100)
   end
-
-  ns.SafeSetFormattedText(fontString, "%.0f", UnitHealthPercent(unit, false))
+  return UnitHealthPercent(unit, false)
 end
 
-local function SetPowerText(fontString, unit)
-  if not UnitExists(unit) then
-    fontString:SetText("")
-    return
+local function PowerPercent(unit, powerType)
+  local scaleTo100 = GetScaleTo100()
+  if scaleTo100 then
+    return UnitPowerPercent(unit, powerType, false, scaleTo100)
   end
-
-  local powerType, powerToken = UnitPowerType(unit)
-  if unit ~= "player" and UnitPowerPercent then
-    local scaleTo100 = GetScaleTo100()
-    if scaleTo100 then
-      ns.SafeSetFormattedText(fontString, "%.0f", UnitPowerPercent(unit, powerType, false, scaleTo100))
-      return
-    end
-    ns.SafeSetFormattedText(fontString, "%.0f", UnitPowerPercent(unit, powerType, false))
-    return
-  end
-
-  if powerToken == "MANA" and UnitPowerPercent then
-    local scaleTo100 = GetScaleTo100()
-    if scaleTo100 then
-      ns.SafeSetFormattedText(fontString, "%.0f", UnitPowerPercent(unit, powerType, false, scaleTo100))
-      return
-    end
-    ns.SafeSetFormattedText(fontString, "%.0f", UnitPowerPercent(unit, powerType, false))
-    return
-  end
-
-  ns.SafeSetFormattedText(fontString, "%.0f", UnitPower(unit, powerType, false))
+  return UnitPowerPercent(unit, powerType, false)
 end
+
+local function Formatted(el, value)
+  local formatter = el.formatter
+  if formatter then
+    return formatter:FormatNumber(value)
+  end
+  return value
+end
+
+local healthRenderers = {}
+
+function healthRenderers.PERCENT(fs, el, unit)
+  fs:SetFormattedText(el.fmt, HealthPercent(unit))
+end
+healthRenderers.PERCENT_SIGN = healthRenderers.PERCENT
+
+function healthRenderers.CURRENT(fs, el, unit)
+  fs:SetFormattedText(el.fmt, Formatted(el, UnitHealth(unit, false)))
+end
+
+function healthRenderers.CURRENT_MAX(fs, el, unit)
+  fs:SetFormattedText(el.fmt, Formatted(el, UnitHealth(unit, false)), Formatted(el, UnitHealthMax(unit)))
+end
+
+function healthRenderers.PERCENT_CURRENT(fs, el, unit)
+  fs:SetFormattedText(el.fmt, HealthPercent(unit), Formatted(el, UnitHealth(unit, false)))
+end
+
+function healthRenderers.MISSING(fs, el, unit)
+  fs:SetFormattedText(el.fmt, Formatted(el, UnitHealthMissing(unit, false)))
+end
+
+function healthRenderers.CURRENT_FULL(fs, el, unit)
+  fs:SetFormattedText(el.fmt, UnitHealth(unit, false))
+end
+
+local powerRenderers = {}
+
+-- Pre-preset behavior: percent for mana and for every non-player unit, the
+-- raw value for other player power types.
+function powerRenderers.AUTO(fs, el, unit, powerType, powerToken)
+  if UnitPowerPercent and (unit ~= "player" or powerToken == "MANA") then
+    fs:SetFormattedText("%.0f", PowerPercent(unit, powerType))
+    return
+  end
+  fs:SetFormattedText("%.0f", UnitPower(unit, powerType, false))
+end
+
+function powerRenderers.PERCENT(fs, el, unit, powerType)
+  fs:SetFormattedText(el.fmt, PowerPercent(unit, powerType))
+end
+powerRenderers.PERCENT_SIGN = powerRenderers.PERCENT
+
+function powerRenderers.CURRENT(fs, el, unit, powerType)
+  fs:SetFormattedText(el.fmt, Formatted(el, UnitPower(unit, powerType, false)))
+end
+
+function powerRenderers.CURRENT_MAX(fs, el, unit, powerType)
+  fs:SetFormattedText(el.fmt, Formatted(el, UnitPower(unit, powerType, false)), Formatted(el, UnitPowerMax(unit, powerType, false)))
+end
+
+function powerRenderers.PERCENT_CURRENT(fs, el, unit, powerType)
+  fs:SetFormattedText(el.fmt, PowerPercent(unit, powerType), Formatted(el, UnitPower(unit, powerType, false)))
+end
+
+function powerRenderers.MISSING(fs, el, unit, powerType)
+  fs:SetFormattedText(el.fmt, Formatted(el, UnitPowerMissing(unit, powerType, false)))
+end
+
+function powerRenderers.CURRENT_FULL(fs, el, unit, powerType)
+  fs:SetFormattedText(el.fmt, UnitPower(unit, powerType, false))
+end
+
+-- Fade lane: the alpha decision happens inside a Blizzard curve evaluated on
+-- the percentage; FontString:SetAlpha accepts the Secret result.
+local function ApplyHealthAlpha(fs, unit, curve)
+  fs:SetAlpha(UnitHealthPercent(unit, false, curve))
+end
+
+local function ApplyPowerAlpha(fs, unit, curve, powerType)
+  fs:SetAlpha(UnitPowerPercent(unit, powerType, false, curve))
+end
+
+-- Compiles an element's preset into renderer, format string and formatter.
+local function CompileValueElement(el, kind, preset)
+  local renderers = kind == "health" and healthRenderers or powerRenderers
+  if not Formats.IsPresetSupported(kind, preset) or not renderers[preset] then
+    preset = (el.key == "playerPower") and "AUTO" or "PERCENT"
+  end
+  el.preset = preset
+  el.renderer = renderers[preset]
+  el.formatter = nil
+  el.alphaCurve = nil
+
+  if preset == "CURRENT" or preset == "CURRENT_MAX" or preset == "PERCENT_CURRENT" then
+    el.formatter = Formats.GetFormatter("short")
+  elseif preset == "MISSING" then
+    local formatter, emptiesAtZero, includesPrefix = Formats.GetFormatter("missing")
+    el.formatter = formatter
+    if formatter and not includesPrefix then
+      el.fmt = "-%s"
+    end
+    if not emptiesAtZero then
+      -- The formatter cannot blank a zero; hide the text at 100% through
+      -- the alpha curve instead of comparing the value in Lua.
+      el.alphaCurve = ns.Curves.GetFullHideAlphaCurve()
+    end
+  end
+  if el.fmt == nil then
+    el.fmt = Formats.GetFormatString(preset, el.formatter ~= nil)
+  end
+  if el.fadeAtFull and kind == "health" then
+    el.alphaCurve = ns.Curves.GetFullHideAlphaCurve()
+  end
+end
+
+local function CompileElements(profile, editing)
+  local elements = {}
+  for _, definition in ipairs(Layout.ELEMENTS) do
+    local settings = Layout.GetAnchor(profile, definition.key) or {}
+    local previous = compiledState.elements[definition.key]
+    local el = {
+      key = definition.key,
+      enabled = Layout.IsEnabled(profile, definition.key),
+      -- Status flag survives recompiles so the status color is restored.
+      statusShown = previous and previous.statusShown or false,
+      fadeAtFull = settings.fadeAtFull == true,
+    }
+    if definition.kind == "health" or definition.kind == "power" then
+      CompileValueElement(el, definition.kind, Formats.NormalizePreset(definition.presetList, settings.format))
+    elseif definition.kind == "absorb" then
+      local preset = Formats.NormalizePreset("absorb", settings.format)
+      el.preset = preset
+      el.showHealAbsorb = settings.showHealAbsorb == true
+      local stringUtil = C_StringUtil
+      el.canTruncate = stringUtil ~= nil and type(stringUtil.TruncateWhenZero) == "function" and type(stringUtil.WrapString) == "function"
+      if preset == "SHORT" then
+        local formatter, emptiesAtZero, includesPrefix = Formats.GetFormatter("absorb")
+        if formatter and emptiesAtZero and includesPrefix then
+          el.shieldFormatter = formatter
+          local healFormatter, healEmpty, healPrefix = Formats.GetFormatter("healAbsorb")
+          if healFormatter and healEmpty and healPrefix then
+            el.healFormatter = healFormatter
+          end
+        end
+      end
+      if not el.canTruncate then
+        -- Without TruncateWhenZero the fallback must use rule formatters for
+        -- both parts or none.
+        if not (el.shieldFormatter and el.healFormatter) then
+          el.shieldFormatter, el.healFormatter = nil, nil
+        end
+      end
+      local healColor = profile.player.healAbsorbColor or {}
+      el.fmt = "%s  " .. Formats.ColorCode(healColor.r, healColor.g, healColor.b) .. "%s|r"
+    elseif definition.kind == "name" then
+      el.nameOptions = {
+        showLevel = settings.showLevel ~= false,
+        showClassification = settings.showClassification ~= false,
+      }
+    end
+    if not el.alphaCurve and definition.kind ~= "secondary" then
+      frames[definition.key].fs:SetAlpha(1)
+    end
+    elements[definition.key] = el
+  end
+  compiledState.elements = elements
+  compiledState.editing = editing
+end
+
+local function SetStatusColor(fs)
+  local color = compiledState.statusColor or {}
+  ns.SafeSetTextColor(fs, color.r or 0.62, color.g or 0.62, color.b or 0.62, color.a == nil and 1 or color.a)
+end
+
+-- Dead / ghost / offline replace the health number when enabled. The unit
+-- state APIs are not Secret, so this is ordinary branching.
+local function ShowStatusIfNeeded(fs, el, unit, refreshColor)
+  if not compiledState.statusEnabled then
+    return false, refreshColor
+  end
+  local status = Formats.GetUnitStatus(unit)
+  if status then
+    fs:SetText(Formats.STATUS_LABELS[status])
+    if refreshColor or not el.statusShown then
+      SetStatusColor(fs)
+      fs:SetAlpha(1)
+    end
+    el.statusShown = true
+    return true, refreshColor
+  end
+  if el.statusShown then
+    el.statusShown = false
+    refreshColor = true
+  end
+  return false, refreshColor
+end
+
+local function ApplyFixedColor(fs, color)
+  color = color or {}
+  ns.SafeSetTextColor(fs, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
+end
+
+--------------------------------------------------------------------------------
+-- Secondary resource
+--------------------------------------------------------------------------------
 
 local function ResolveAutoResource()
   local playerClass = select(2, UnitClass("player"))
@@ -635,6 +821,8 @@ local function ResolveAutoResource()
   elseif playerClass == "MONK" then
     if specID == 269 then
       return "CHI"
+    elseif specID == 268 then
+      return "STAGGER"
     end
   elseif playerClass == "DEMONHUNTER" then
     if specID == 581 or specID == 1480 then
@@ -642,6 +830,12 @@ local function ResolveAutoResource()
     end
   elseif playerClass == "WARLOCK" then
     return "SOUL_SHARDS"
+  elseif playerClass == "MAGE" then
+    if specID == 62 then
+      return "ARCANE_CHARGES"
+    end
+  elseif playerClass == "EVOKER" then
+    return "ESSENCE"
   end
   return nil
 end
@@ -733,27 +927,64 @@ local function ShouldShowSecondary(profile)
   return true, resourceDefinition, mode
 end
 
-local function SetSecondaryValueText(profile)
-  local shouldShow = compiledState.showSecondary
+local function GetSecondaryFallbackRGB(resourceDefinition)
+  local fallback = resourceDefinition and resourceDefinition.fallbackColor
+  if fallback then
+    return fallback[1], fallback[2], fallback[3]
+  end
+  return GetPowerRGBForToken(resourceDefinition and resourceDefinition.powerToken)
+end
+
+local function RenderStagger()
+  local formatter = compiledState.staggerFormatter
+  if formatter then
+    secondaryValue:SetText(formatter:FormatNumber(UnitStagger("player")))
+  else
+    secondaryValue:SetFormattedText("%.0f", UnitStagger("player"))
+  end
+end
+
+local function SetSecondaryValueText()
   local resourceDefinition = compiledState.secondaryResourceDefinition
-  if not shouldShow or not resourceDefinition then
+  if not compiledState.showSecondary or not resourceDefinition then
     secondaryValue:SetText("")
     return
   end
 
-  local current, max = GetSecondaryResourceValue(resourceDefinition)
+  if resourceDefinition.amount then
+    if not (UnitStagger and pcall(RenderStagger)) then
+      secondaryValue:SetText("")
+    end
+    return
+  end
+
+  local formatText = compiledState.secondaryFormat
+  local current = GetSecondaryResourceValue(resourceDefinition)
   if current ~= nil then
+    if compiledState.secondaryActual then
+      SetFormatted(secondaryValue, formatText, current)
+      return
+    end
     local value = EvaluateDiscreteCurveValue(compiledState.secondaryValueCurve, current)
     if value == nil then
       value = current
     end
-    ns.SafeSetFormattedText(secondaryValue, "%.0f", value)
+    SetFormatted(secondaryValue, formatText, value)
     return
   end
 
   local powerType = Enum and Enum.PowerType and Enum.PowerType[resourceDefinition.enumKey]
   if not powerType then
     secondaryValue:SetText("")
+    return
+  end
+
+  if compiledState.secondaryActual then
+    if compiledState.secondaryShowMax and UnitPowerMax then
+      SetFormatted(secondaryValue, "%.0f / %.0f", UnitPower("player", powerType, false), UnitPowerMax("player", powerType, false))
+    else
+      SetFormatted(secondaryValue, "%.0f", UnitPower("player", powerType, false))
+    end
     return
   end
 
@@ -772,85 +1003,185 @@ local function SetSecondaryValueText(profile)
     end
   end
 
-  ns.SafeSetFormattedText(secondaryValue, "%.0f", value)
-end
-
--- Each channel reads live resource data only when an event invalidates it.
--- Cached presentation contains settings and public metadata, never resource values.
-function Addon:UpdatePlayerHealth(refreshColor)
-  local profile = compiledState.profile
-  if not profile.visibility.showPlayerHP then
-    pHP:SetText("")
+  if value == nil then
+    secondaryValue:SetText("")
     return
   end
-  SetHealthPercentText(pHP, "player")
-  if profile.player.hpColorMode == "CURVE" and compiledState.playerHpCurve then
-    SafeSetColorFromCurve(pHP, compiledState.playerHpCurve, UnitHealthPercent, "player", false, compiledState.playerHpCurve)
+  SetFormatted(secondaryValue, formatText, value)
+end
+
+--------------------------------------------------------------------------------
+-- Element updates. Each reads live resource data only when an event
+-- invalidates it. Cached presentation contains settings and public metadata,
+-- never resource values.
+--------------------------------------------------------------------------------
+
+local function UpdateHealthElement(key, fs, unit, section, colorCurve, refreshColor)
+  local el = compiledState.elements[key]
+  if not el.enabled or (unit ~= "player" and not UnitExists(unit)) then
+    fs:SetText("")
+    return
+  end
+  local showingStatus
+  showingStatus, refreshColor = ShowStatusIfNeeded(fs, el, unit, refreshColor)
+  if showingStatus then
+    return
+  end
+
+  if not pcall(el.renderer, fs, el, unit) then
+    fs:SetText("")
+  end
+  if el.alphaCurve then
+    pcall(ApplyHealthAlpha, fs, unit, el.alphaCurve)
+  end
+
+  if section.hpColorMode == "CURVE" and colorCurve then
+    SafeSetColorFromCurve(fs, colorCurve, UnitHealthPercent, unit, false, colorCurve)
   elseif refreshColor then
-    if profile.player.hpColorMode == "FIXED" then
-      local color = profile.player.hpFixedColor
-      ns.SafeSetTextColor(pHP, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
+    if section.hpColorMode == "FIXED" then
+      ApplyFixedColor(fs, section.hpFixedColor)
+    elseif unit == "player" then
+      ns.SafeSetTextColor(fs, GetClassRGB("player"))
     else
-      ns.SafeSetTextColor(pHP, GetClassRGB("player"))
+      SetTargetHPFallbackColor(fs)
     end
   end
 end
 
+local function RenderPowerElement(fs, el, unit)
+  local powerType, powerToken = UnitPowerType(unit)
+  if not pcall(el.renderer, fs, el, unit, powerType, powerToken) then
+    fs:SetText("")
+  end
+  if el.alphaCurve then
+    pcall(ApplyPowerAlpha, fs, unit, el.alphaCurve, powerType)
+  end
+  return powerType
+end
+
+function Addon:UpdatePlayerHealth(refreshColor)
+  local profile = compiledState.profile
+  UpdateHealthElement("playerHealth", pHP, "player", profile.player, compiledState.playerHpCurve, refreshColor)
+end
+
+function Addon:UpdateTargetHealth(refreshColor)
+  local profile = compiledState.profile
+  UpdateHealthElement("targetHealth", tHP, "target", profile.target, compiledState.targetHpCurve, refreshColor)
+end
+
 function Addon:UpdatePlayerPower(refreshColor)
   local profile = compiledState.profile
-  if not profile.visibility.showPlayerPower then
+  local el = compiledState.elements.playerPower
+  if not el.enabled then
     pPow:SetText("")
     return
   end
-  SetPowerText(pPow, "player")
+  local powerType = RenderPowerElement(pPow, el, "player")
   local mode = compiledState.playerPowerColorMode
   local curve = compiledState.activePlayerPowerCurve
   if mode == "CURVE" and curve then
-    SafeSetColorFromCurve(pPow, curve, UnitPowerPercent, "player", UnitPowerType("player"), false, curve)
+    SafeSetColorFromCurve(pPow, curve, UnitPowerPercent, "player", powerType, false, curve)
   elseif refreshColor then
     if mode == "FIXED" then
-      local color = compiledState.playerPowerFixedColor or profile.player.powerFixedColor
-      ns.SafeSetTextColor(pPow, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
+      ApplyFixedColor(pPow, compiledState.playerPowerFixedColor or profile.player.powerFixedColor)
     else
       ns.SafeSetTextColor(pPow, GetPowerRGBForUnit("player"))
     end
   end
 end
 
-function Addon:UpdateTargetHealth(refreshColor)
+function Addon:UpdateTargetPower(refreshColor)
   local profile = compiledState.profile
-  if not profile.visibility.showTargetHP or not UnitExists("target") then
-    tHP:SetText("")
+  local el = compiledState.elements.targetPower
+  if not el.enabled or not UnitExists("target") then
+    tPow:SetText("")
     return
   end
-  SetHealthPercentText(tHP, "target")
-  if profile.target.hpColorMode == "CURVE" and compiledState.targetHpCurve then
-    SafeSetColorFromCurve(tHP, compiledState.targetHpCurve, UnitHealthPercent, "target", false, compiledState.targetHpCurve)
+  local powerType = RenderPowerElement(tPow, el, "target")
+  if profile.target.powerColorMode == "CURVE" and compiledState.targetPowerCurve then
+    SafeSetColorFromCurve(tPow, compiledState.targetPowerCurve, UnitPowerPercent, "target", powerType, false, compiledState.targetPowerCurve)
   elseif refreshColor then
-    if profile.target.hpColorMode == "FIXED" then
-      local color = profile.target.hpFixedColor
-      ns.SafeSetTextColor(tHP, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
+    if profile.target.powerColorMode == "FIXED" then
+      ApplyFixedColor(tPow, profile.target.powerFixedColor)
     else
-      SetTargetHPFallbackColor(tHP)
+      SetTargetPowerFallbackColor(tPow)
     end
   end
 end
 
-function Addon:UpdateTargetPower(refreshColor)
-  local profile = compiledState.profile
-  if not profile.visibility.showTargetPower or not UnitExists("target") then
-    tPow:SetText("")
+-- Shield text: the rule formatter (or TruncateWhenZero + WrapString)
+-- returns "" for a zero amount, so no Lua comparison on the Secret value.
+local function AbsorbText(formatter, value, prefix)
+  if formatter then
+    return formatter:FormatNumber(value)
+  end
+  return C_StringUtil.WrapString(C_StringUtil.TruncateWhenZero(value), prefix)
+end
+
+local function RenderAbsorb(fs, el)
+  local shield = AbsorbText(el.shieldFormatter, UnitGetTotalAbsorbs("player"), "+")
+  if el.showHealAbsorb and UnitGetTotalHealAbsorbs then
+    local heal = AbsorbText(el.healFormatter, UnitGetTotalHealAbsorbs("player"), "-")
+    fs:SetFormattedText(el.fmt, shield, heal)
+  else
+    fs:SetText(shield)
+  end
+end
+
+function Addon:UpdatePlayerAbsorb(refreshColor)
+  local el = compiledState.elements.playerAbsorb
+  if not el.enabled or not UnitGetTotalAbsorbs then
+    pAbsorb:SetText("")
     return
   end
-  SetPowerText(tPow, "target")
-  if profile.target.powerColorMode == "CURVE" and compiledState.targetPowerCurve then
-    SafeSetColorFromCurve(tPow, compiledState.targetPowerCurve, UnitPowerPercent, "target", UnitPowerType("target"), false, compiledState.targetPowerCurve)
-  elseif refreshColor then
-    if profile.target.powerColorMode == "FIXED" then
-      local color = profile.target.powerFixedColor
-      ns.SafeSetTextColor(tPow, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
+  if el.shieldFormatter or el.canTruncate then
+    if not pcall(RenderAbsorb, pAbsorb, el) then
+      pAbsorb:SetText("")
+    end
+  else
+    -- Client without the string helpers: plain redisplay.
+    SetFormatted(pAbsorb, "+%.0f", UnitGetTotalAbsorbs("player"))
+  end
+  if refreshColor then
+    ApplyFixedColor(pAbsorb, compiledState.profile.player.absorbColor)
+  end
+end
+
+local function GetLevelColor(level)
+  if type(GetCreatureDifficultyColor) == "function" and type(level) == "number" and level > 0 then
+    local ok, color = pcall(GetCreatureDifficultyColor, level)
+    if ok and type(color) == "table" then
+      return color
+    end
+  end
+  return nil
+end
+
+-- The name may be Secret in restricted content: it only ever reaches
+-- SetFormattedText, and the fixed-width FontString truncates it. Level and
+-- classification are public metadata baked into the format string.
+function Addon:UpdateTargetName(refreshColor)
+  local el = compiledState.elements.targetName
+  if not el.enabled or not UnitExists("target") then
+    tName:SetText("")
+    return
+  end
+  local level = UnitLevel and UnitLevel("target") or nil
+  local options = el.nameOptions
+  options.levelColor = GetLevelColor(level)
+  local formatText = Formats.BuildNameFormat(
+    level,
+    UnitClassification and UnitClassification("target") or nil,
+    UnitIsBossMob and UnitIsBossMob("target") or false,
+    options
+  )
+  SetFormatted(tName, formatText, (UnitName("target")))
+  if refreshColor then
+    local target = compiledState.profile.target
+    if target.nameColorMode == "FIXED" then
+      ApplyFixedColor(tName, target.nameFixedColor)
     else
-      SetTargetPowerFallbackColor(tPow)
+      SetTargetHPFallbackColor(tName)
     end
   end
 end
@@ -861,19 +1192,18 @@ function Addon:UpdateSecondary(refreshColor)
     secondaryValue:SetText(compiledState.previewSecondary and "Secondary" or "")
     if compiledState.previewSecondary then
       if compiledState.secondaryColorMode == "FIXED" then
-        local color = compiledState.secondaryFixedColor or profile.secondary.fixedColor
-        ns.SafeSetTextColor(secondaryValue, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
+        ApplyFixedColor(secondaryValue, compiledState.secondaryFixedColor or profile.secondary.fixedColor)
       elseif compiledState.secondaryResourceDefinition then
-        ns.SafeSetTextColor(secondaryValue, GetPowerRGBForToken(compiledState.secondaryResourceDefinition.powerToken))
+        ns.SafeSetTextColor(secondaryValue, GetSecondaryFallbackRGB(compiledState.secondaryResourceDefinition))
       end
     end
     return
   end
-  SetSecondaryValueText(profile)
+  SetSecondaryValueText()
   local resourceDefinition = compiledState.secondaryResourceDefinition
   local mode = compiledState.secondaryColorMode
   local curve = compiledState.activeSecondaryColorCurve
-  if mode == "CURVE" and curve then
+  if mode == "CURVE" and curve and not resourceDefinition.amount then
     local appliedCurveColor = false
     local current = GetSecondaryResourceValue(resourceDefinition)
     if current ~= nil then
@@ -885,16 +1215,33 @@ function Addon:UpdateSecondary(refreshColor)
       end
     end
     if not appliedCurveColor then
-      ns.SafeSetTextColor(secondaryValue, GetPowerRGBForToken(resourceDefinition.powerToken))
+      ns.SafeSetTextColor(secondaryValue, GetSecondaryFallbackRGB(resourceDefinition))
     end
   elseif refreshColor then
     if mode == "FIXED" then
-      local color = compiledState.secondaryFixedColor or profile.secondary.fixedColor
-      ns.SafeSetTextColor(secondaryValue, color.r or 1, color.g or 1, color.b or 1, color.a == nil and 1 or color.a)
+      ApplyFixedColor(secondaryValue, compiledState.secondaryFixedColor or profile.secondary.fixedColor)
     else
-      ns.SafeSetTextColor(secondaryValue, GetPowerRGBForToken(resourceDefinition.powerToken))
+      -- Stagger has no curve input (it is an amount); CURVE falls back here.
+      ns.SafeSetTextColor(secondaryValue, GetSecondaryFallbackRGB(resourceDefinition))
     end
   end
+end
+
+-- HUD-wide fade/hide from public state; inCombat may be passed by the
+-- combat events (the flag lags behind PLAYER_REGEN_DISABLED).
+function Addon:UpdateVisibility(inCombat)
+  local profile = compiledState.profile
+  if not profile then
+    return
+  end
+  local alpha, hidden = ns.Visibility.Resolve(profile.visibility, ns.Visibility.ReadState(compiledState.editing, inCombat))
+  holder:SetAlpha(alpha)
+  holder:SetShown(not hidden)
+end
+
+-- Queued form (the event flush passes a color flag, not a combat state).
+function Addon:RefreshVisibility()
+  self:UpdateVisibility(nil)
 end
 
 function Addon:UpdateDisplay()
@@ -903,6 +1250,8 @@ function Addon:UpdateDisplay()
   end
   self:UpdatePlayerHealth(true)
   self:UpdatePlayerPower(true)
+  self:UpdatePlayerAbsorb(true)
+  self:UpdateTargetName(true)
   self:UpdateTargetHealth(true)
   self:UpdateTargetPower(true)
   self:UpdateSecondary(true)
@@ -931,7 +1280,15 @@ function Addon:RefreshPresentation()
   compiledState.showSecondary = showSecondary
   compiledState.secondaryResourceDefinition = resourceDefinition
   compiledState.secondaryColorMode, compiledState.secondaryFixedColor, compiledState.activeSecondaryColorCurve = GetSecondaryColorPresentation(profile, resourceMode)
-  if resourceDefinition then
+  compiledState.secondaryActual = profile.secondary.valueMode == "ACTUAL"
+  compiledState.secondaryShowMax = profile.secondary.showMax == true
+  compiledState.secondaryFormat = "%.0f"
+  compiledState.staggerFormatter = nil
+  if resourceDefinition and resourceDefinition.amount then
+    compiledState.staggerFormatter = Formats.GetFormatter("short")
+    compiledState.secondaryValueCurve = nil
+    compiledState.secondaryRatioCurve = nil
+  elseif resourceDefinition then
     local displayMax = GetSecondaryDisplayMax(profile, resourceDefinition)
     if resourceDefinition.powerToken == "SOUL_FRAGMENTS" then
       compiledState.secondaryValueCurve = ns.Curves.GetAbsoluteDiscreteValueCurve(displayMax)
@@ -940,25 +1297,44 @@ function Addon:RefreshPresentation()
       compiledState.secondaryValueCurve = ns.Curves.GetDiscreteValueCurve(displayMax)
       compiledState.secondaryRatioCurve = nil
     end
+    if compiledState.secondaryShowMax then
+      -- displayMax is a settings/constant number, never a resource value.
+      compiledState.secondaryFormat = "%.0f / " .. tostring(math.floor(tonumber(displayMax) or 0))
+    end
   else
     compiledState.secondaryValueCurve = nil
     compiledState.secondaryRatioCurve = nil
   end
 
-  compiledState.previewSecondary = IsConfigWindowOpen() and profile.secondary.locked ~= true
+  compiledState.previewSecondary = compiledState.editing == true
   secondaryLabel:SetText(showSecondary and profile.secondary.showLabel and resourceDefinition.label or "")
   ns.SafeSetTextColor(secondaryLabel, 1, 1, 1, 1)
   ns.SafeSetTextColor(secondaryValue, 1, 1, 1, 1)
-  secondaryFrame:SetShown(showSecondary or compiledState.previewSecondary)
+  secondaryFrame:SetShown(showSecondary or (compiledState.previewSecondary and Layout.IsEnabled(profile, "secondary")))
   if ns.Events then
-    ns.Events:Configure(profile, showSecondary, resourceDefinition)
+    ns.Events:Configure(profile, {
+      showSecondary = showSecondary,
+      resourceDefinition = resourceDefinition,
+      statusText = compiledState.statusEnabled,
+    })
   end
   self:UpdateDisplay()
+  self:UpdateVisibility()
 end
 
 function Addon:ApplySettings()
   local profile = ns.DB:NormalizeActiveProfile()
   compiledState.profile = profile
+  local hud = profile.hud
+  local editing = IsConfigWindowOpen() and hud.locked ~= true
+
+  compiledState.shadow = hud.fontShadow == true and {
+    x = tonumber(hud.shadowOffsetX) or 1,
+    y = tonumber(hud.shadowOffsetY) or -1,
+    alpha = ns.Clamp(hud.shadowAlpha or 1, 0, 1),
+  } or nil
+  compiledState.statusEnabled = hud.statusText == true
+  compiledState.statusColor = hud.statusColor
 
   compiledState.playerHpCurve = ns.Curves.BuildColorCurve(profile.player.hpCurve)
   compiledState.playerPowerCurve = ns.Curves.BuildColorCurve(profile.player.powerCurve)
@@ -1004,102 +1380,74 @@ function Addon:ApplySettings()
     end
   end
 
-  parent:SetSize(profile.mainFrame.width or 520, profile.mainFrame.height or 160)
-  ns.Anchors.Apply(parent, profile.mainFrame)
-  local configOpen = IsConfigWindowOpen()
-  local mainBackgroundAlpha = profile.mainFrame.bgAlpha or 0
-  local showMainPlacement = configOpen and profile.mainFrame.locked ~= true
-  if showMainPlacement then
-    mainBackgroundAlpha = math.max(mainBackgroundAlpha, 0.24)
-  end
-  parent.bg:SetColorTexture(0, 0, 0, mainBackgroundAlpha)
-  parent.placementOutline:SetShown(showMainPlacement)
-  SetMovableState(parent, profile.mainFrame.locked == true, profile.mainFrame)
+  CompileElements(profile, editing)
 
-  secondaryFrame:SetSize(profile.secondary.width or 180, profile.secondary.height or 78)
-  ns.Anchors.Apply(secondaryFrame, profile.secondary)
-  local secondaryBackgroundAlpha = profile.secondary.bgAlpha or 0
-  local showSecondaryPlacement = configOpen and profile.secondary.locked ~= true
-  if showSecondaryPlacement then
-    secondaryBackgroundAlpha = math.max(secondaryBackgroundAlpha, 0.24)
+  local shownByKey = {}
+  for _, definition in ipairs(Layout.ELEMENTS) do
+    local key = definition.key
+    local enabled = compiledState.elements[key].enabled
+    shownByKey[key] = enabled
+    if key ~= "secondary" then
+      frames[key]:SetShown(enabled)
+    end
   end
-  secondaryFrame.bg:SetColorTexture(0, 0, 0, secondaryBackgroundAlpha)
-  secondaryFrame.placementOutline:SetShown(showSecondaryPlacement)
-  SetMovableState(secondaryFrame, profile.secondary.locked == true, profile.secondary)
+  ElementFrames.ApplyLayout(profile, { editing = editing }, shownByKey)
 
   ApplyTextStyle(pHP, profile.player.hpText)
+  ApplyTextStyle(pAbsorb, profile.player.absorbText)
+  ApplyTextStyle(tName, profile.target.nameText)
   ApplyTextStyle(tHP, profile.target.hpText)
   ApplyTextStyle(tPow, profile.target.powerText)
   ApplyTextStyle(secondaryLabel, profile.secondary.labelStyle)
   ApplyTextStyle(secondaryValue, profile.secondary.valueStyle)
 
-  pHP:SetJustifyH("RIGHT")
-  pPow:SetJustifyH(profile.layout.playerPowerJustify == "LEFT" and "LEFT" or "RIGHT")
-  tHP:SetJustifyH("LEFT")
-  tPow:SetJustifyH(profile.layout.targetPowerJustify == "RIGHT" and "RIGHT" or "LEFT")
   secondaryLabel:SetJustifyH("CENTER")
   secondaryValue:SetJustifyH("CENTER")
-
-  pHP:ClearAllPoints()
-  pHP:SetPoint("TOPRIGHT", playerBlock, "TOPRIGHT", 0, 0)
-
-  pPow:ClearAllPoints()
-  pPow:SetPoint("TOPRIGHT", pHP, "BOTTOMRIGHT", 0, -((profile.layout.pLineGap or 10) - 6))
-
-  tHP:ClearAllPoints()
-  tHP:SetPoint("TOPLEFT", targetBlock, "TOPLEFT", 0, 0)
-
-  tPow:ClearAllPoints()
-  if profile.layout.targetPowerJustify == "RIGHT" then
-    tPow:SetPoint("TOPRIGHT", tHP, "BOTTOMRIGHT", 0, -(profile.layout.tLineGap or 0))
-  else
-    tPow:SetPoint("TOPLEFT", tHP, "BOTTOMLEFT", 0, -(profile.layout.tLineGap or 0))
-  end
-
   secondaryLabel:ClearAllPoints()
+  secondaryValue:ClearAllPoints()
   if profile.secondary.showLabel then
     secondaryLabel:SetPoint("TOP", secondaryFrame, "TOP", 0, -8)
-    secondaryValue:ClearAllPoints()
     secondaryValue:SetPoint("TOP", secondaryLabel, "BOTTOM", 0, -4)
   else
-    secondaryValue:ClearAllPoints()
     secondaryValue:SetPoint("CENTER", secondaryFrame, "CENTER", 0, 0)
   end
-
-  playerBlock:SetSize(240, 140)
-  targetBlock:SetSize(240, 140)
-
-  local gap = profile.layout.gap or 8
-  local halfGap = math.floor(gap / 2)
-
-  playerBlock:ClearAllPoints()
-  playerBlock:SetPoint("TOPRIGHT", parent, "TOP", -halfGap, -18)
-
-  targetBlock:ClearAllPoints()
-  targetBlock:SetPoint(
-    "TOPLEFT",
-    playerBlock,
-    "TOPRIGHT",
-    gap + (profile.layout.targetOffsetX or 0),
-    profile.layout.targetOffsetY or 0
-  )
 
   self:RefreshPresentation()
 end
 
+-- Resets every element (and the secondary window) to the default positions;
+-- display options (formats, fonts, colors) are kept.
 function Addon:ResetPositions()
   local profile = ns.DB:GetActiveProfile()
   local defaults = ns.DB:NewDefaultProfile()
-  profile.mainFrame = ns.DeepCopy(defaults.mainFrame)
-  profile.secondary.point = defaults.secondary.point
-  profile.secondary.relativeTo = defaults.secondary.relativeTo
-  profile.secondary.customRelativeTo = defaults.secondary.customRelativeTo
-  profile.secondary.relativePoint = defaults.secondary.relativePoint
-  profile.secondary.x = defaults.secondary.x
-  profile.secondary.y = defaults.secondary.y
+  for _, definition in ipairs(Layout.ELEMENTS) do
+    local anchor = Layout.GetAnchor(profile, definition.key)
+    local defaultAnchor = Layout.GetAnchor(defaults, definition.key)
+    if anchor and defaultAnchor then
+      for _, field in ipairs(Layout.ANCHOR_FIELDS) do
+        anchor[field] = defaultAnchor[field]
+      end
+    end
+  end
   profile.secondary.width = defaults.secondary.width
   profile.secondary.height = defaults.secondary.height
   self:ApplySettings()
+end
+
+function Addon:DetachElement(key)
+  local changed = ElementFrames.Detach(key)
+  if changed then
+    self:ApplySettings()
+  end
+  return changed
+end
+
+function Addon:ResetElementPosition(key)
+  local changed = Layout.ResetAnchor(ns.DB:GetActiveProfile(), key)
+  if changed then
+    self:ApplySettings()
+  end
+  return changed
 end
 
 function Addon:OpenConfig(pageKey)
@@ -1124,12 +1472,17 @@ SlashCmdList.SIMPLEUNITTEXT = function(message)
     return
   end
 
+  if message == "layout" then
+    Addon:OpenConfig("layout")
+    return
+  end
+
   if message == "" or message == "config" or message == "options" or message == "import" then
     Addon:OpenConfig(message == "import" and "import_export" or nil)
     return
   end
 
-  print("SimpleUnitText: /sut | /sut export | /sut reset")
+  print("SimpleUnitText: /sut | /sut layout | /sut export | /sut reset")
 end
 
 function SimpleUnitText_ApplySettings()

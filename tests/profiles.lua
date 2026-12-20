@@ -41,7 +41,7 @@ local function login(class, savedGlobal, savedChar)
   _G.SimpleUnitText = nil
   SimpleUnitTextDB, SimpleUnitTextCharDB = nil, nil
   local ns = {}
-  for _, file in ipairs({ "SimpleUnitText.lua", "SimpleUnitText_DB.lua", "SimpleUnitText_Export.lua", "SimpleUnitText_ProfilesUI.lua" }) do
+  for _, file in ipairs({ "SimpleUnitText.lua", "SimpleUnitText_Snap.lua", "SimpleUnitText_Layout.lua", "SimpleUnitText_Formats.lua", "SimpleUnitText_Visibility.lua", "SimpleUnitText_DB.lua", "SimpleUnitText_Export.lua", "SimpleUnitText_ProfilesUI.lua" }) do
     assert(loadfile(file))("SimpleUnitText", ns)
   end
   ns = _G.SimpleUnitText
@@ -60,7 +60,12 @@ end
 local ns = login("ROGUE")
 local DB = ns.DB
 local view = DB:GetActiveProfile()
-eq(SimpleUnitTextDB.version, 3, "fresh global root version")
+-- Default secondary x. Pre-v4 secondary anchors were relative to the old main
+-- frame; the v4 conversion re-anchors them to the player health element, which
+-- shifts x by the same constant (half the old default gap).
+local DSX = DB:NewDefaultProfile().secondary.x
+eq(DSX, 4, "default secondary x")
+eq(SimpleUnitTextDB.version, 4, "fresh global root version")
 eq(type(SimpleUnitTextDB.classProfiles.ROGUE), "table", "rogue class layer auto-created")
 eq(view.secondary, SimpleUnitTextDB.classProfiles.ROGUE.secondary, "secondary comes from the class layer")
 eq(view.player, SimpleUnitTextDB.globalProfiles.Default.player, "player section comes from the account profile")
@@ -80,13 +85,15 @@ view.secondary.resourceMode = "COMBO_POINTS"
 view.secondary.x = 77
 view.player.hpText.size = 51
 -- Whole-section reassignment (as ResetPositions/options do) is routed too.
-view.mainFrame = { point = "CENTER", relativeTo = "UIParent", relativePoint = "CENTER", x = 5, y = 6 }
+view.hud = { locked = true, scale = 9 }
 DB:NormalizeActiveProfile()
 eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary.x, 77, "secondary edit stored in rogue layer")
-eq(SimpleUnitTextDB.globalProfiles.Default.secondary.x, 0, "account secondary untouched by class edit")
+eq(SimpleUnitTextDB.globalProfiles.Default.secondary.x, DSX, "account secondary untouched by class edit")
 eq(SimpleUnitTextDB.globalProfiles.Default.player.hpText.size, 51, "font edit stored in account profile")
-eq(SimpleUnitTextDB.globalProfiles.Default.mainFrame.x, 5, "reassigned section synced to account profile")
-eq(SimpleUnitTextDB.globalProfiles.Default.mainFrame.width, 520, "reassigned section normalized")
+eq(SimpleUnitTextDB.globalProfiles.Default.hud.locked, true, "reassigned section synced to account profile")
+eq(SimpleUnitTextDB.globalProfiles.Default.hud.scale, 2, "reassigned section normalized (scale clamped)")
+eq(SimpleUnitTextDB.globalProfiles.Default.hud.snapDistance, 10, "reassigned section gains defaults")
+eq(SimpleUnitTextDB.globalProfiles.Default.mainFrame, nil, "no legacy main frame in v4 profiles")
 view.secondary = { enabled = true, resourceMode = "COMBO_POINTS", x = 88 }
 DB:NormalizeActiveProfile()
 eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary.x, 88, "reassigned class section synced to class layer")
@@ -111,7 +118,7 @@ ns = login("MAGE", savedGlobal, nil)
 DB = ns.DB
 view = DB:GetActiveProfile()
 eq(view.player.hpText.size, 51, "mage shares account fonts")
-eq(view.secondary.x, 0, "mage seeded from the account profile, not the rogue layer")
+eq(view.secondary.x, DSX, "mage seeded from the account profile, not the rogue layer")
 eq(type(SimpleUnitTextDB.classProfiles.MAGE), "table", "mage class layer created")
 view.secondary.x = 11
 view.player.hpText.size = 60
@@ -157,13 +164,13 @@ eq(DB:GetActiveProfile().secondary.x, 88, "re-enabling class layer restores clas
 -- 5. Class layer management.
 ---------------------------------------------------------------------------
 DB:ResetClassProfile("ROGUE")
-eq(DB:GetActiveProfile().secondary.x, 0, "reset class layer to defaults")
+eq(DB:GetActiveProfile().secondary.x, DSX, "reset class layer to defaults")
 eq(DB:GetActiveProfile().secondary.resourceMode, "AUTO", "reset class layer resource mode")
 eq(SimpleUnitTextDB.globalProfiles.Default.player.hpText.size, 60, "class reset keeps account settings")
 DB:GetActiveProfile().secondary.x = 12
 DB:DeleteClassProfile("ROGUE")
 eq(SimpleUnitTextDB.classProfiles.ROGUE, nil, "class layer deleted")
-eq(DB:GetActiveProfile().secondary.x, 0, "deleted class layer reseeds from account profile")
+eq(DB:GetActiveProfile().secondary.x, DSX, "deleted class layer reseeds from account profile")
 eq(#DB:GetClassProfileTokens(), 2, "two class layers known")
 DB:GetActiveProfile().secondary.x = 88
 
@@ -175,7 +182,7 @@ local encoded, payload = ns.Export:EncodeProfile()
 eq(payload.profile.secondary.x, 88, "export includes class layer settings")
 eq(payload.profile.player.hpText.size, 60, "export includes account settings")
 for key in pairs(payload) do
-  assert(({ version = true, exportedAt = true, sourceScope = true, sourceProfileName = true, profile = true })[key], "unexpected payload key " .. tostring(key))
+  assert(({ version = true, layoutVersion = true, exportedAt = true, sourceScope = true, sourceProfileName = true, profile = true })[key], "unexpected payload key " .. tostring(key))
 end
 local copy = DB:GetProfileCopy()
 eq(copy.secondary ~= DB:GetActiveProfile().secondary, true, "profile copy does not share class tables")
@@ -184,7 +191,7 @@ savedGlobal = logout()
 
 ns = login("PALADIN", savedGlobal, nil)
 DB = ns.DB
-eq(DB:GetActiveProfile().secondary.x, 0, "paladin starts from account profile")
+eq(DB:GetActiveProfile().secondary.x, DSX, "paladin starts from account profile")
 assert(ns.Export:Import(encoded, "global", "FromRogue", false))
 view = DB:GetActiveProfile()
 eq(DB:GetActiveProfileName(), "FromRogue", "import activates profile")
@@ -223,14 +230,15 @@ local v2Char = {
 ns = login("ROGUE", v2Global, v2Char)
 DB = ns.DB
 view = DB:GetActiveProfile()
-eq(SimpleUnitTextDB.version, 3, "global root migrated")
-eq(SimpleUnitTextCharDB.version, 3, "character root migrated")
-eq(view.secondary.x, 20, "migrated rogue keeps the secondary it saw (Raid)")
+eq(SimpleUnitTextDB.version, 4, "global root migrated")
+eq(SimpleUnitTextCharDB.version, 4, "character root migrated")
+eq(view.secondary.x, 20 + DSX, "migrated rogue keeps the secondary it saw (Raid)")
+eq(view.secondary.relativeTo, "playerHealth", "migrated secondary re-anchored to player health")
 eq(view.player.hpText.size, 45, "migrated rogue keeps account settings")
-eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary.x, 20, "rogue layer seeded from Raid")
-eq(SimpleUnitTextDB.globalProfiles.Raid.secondary.x, 20, "account profile secondary retained")
-eq(SimpleUnitTextDB.globalProfiles.Default.secondary.x, 10, "other account profiles retained")
-eq(SimpleUnitTextCharDB.charProfiles.Alt.secondary.x, 31, "character profiles retained")
+eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary.x, 20 + DSX, "rogue layer seeded from Raid")
+eq(SimpleUnitTextDB.globalProfiles.Raid.secondary.x, 20 + DSX, "account profile secondary retained")
+eq(SimpleUnitTextDB.globalProfiles.Default.secondary.x, 10 + DSX, "other account profiles retained")
+eq(SimpleUnitTextCharDB.charProfiles.Alt.secondary.x, 31 + DSX, "character profiles retained")
 eq(SimpleUnitTextCharDB.globalProfile, "Raid", "selected account profile retained")
 eq(SimpleUnitTextCharDB.ui.selectedPage, "secondary", "character ui state retained")
 eq(SimpleUnitTextDB.classLayerEnabled, true, "class layer enabled by migration")
@@ -254,9 +262,9 @@ local otherV2Char = persist(v2Char)
 otherV2Char.globalProfile = "Default"
 ns = login("ROGUE", migratedGlobal, otherV2Char)
 view = ns.DB:GetActiveProfile()
-eq(view.secondary.x, 20, "second migrated rogue uses the shared rogue layer")
+eq(view.secondary.x, 20 + DSX, "second migrated rogue uses the shared rogue layer")
 eq(view.player.hpText.size, 40, "second migrated rogue keeps its account profile")
-eq(SimpleUnitTextDB.globalProfiles.Default.secondary.x, 10, "second rogue's account secondary retained")
+eq(SimpleUnitTextDB.globalProfiles.Default.secondary.x, 10 + DSX, "second rogue's account secondary retained")
 
 -- A v2 character in character scope keeps its character profile and does
 -- not seed a class layer.
@@ -265,16 +273,21 @@ charScopeV2.scope = "character"
 charScopeV2.charProfile = "Alt"
 ns = login("WARLOCK", persist(v2Global), charScopeV2)
 view = ns.DB:GetActiveProfile()
-eq(view.secondary.x, 31, "character-scope migration keeps character profile")
+eq(view.secondary.x, 31 + DSX, "character-scope migration keeps character profile")
 eq(SimpleUnitTextDB.classProfiles.WARLOCK, nil, "character-scope migration does not seed class layer")
 
 -- Legacy (pre-v2) flat layout still migrates and gains a class layer.
 ns = login("DRUID", { frameX = 12, frameY = 34, fontPHp = 30, activeProfile = "Default" }, nil)
 view = ns.DB:GetActiveProfile()
-eq(view.mainFrame.x, 12, "legacy layout migrated")
+-- Old frame CENTER (12, 34), 520x160, gap 8: the health text's top-right
+-- corner sat at the frame's top center - (4, 18) => (8, 34 + 80 - 18).
+eq(view.elements.playerHealth.relativeTo, "UIParent", "legacy layout migrated to element root")
+eq(view.elements.playerHealth.point, "TOPRIGHT", "legacy root point")
+eq(view.elements.playerHealth.x, 8, "legacy layout migrated x")
+eq(view.elements.playerHealth.y, 96, "legacy layout migrated y")
 eq(view.player.hpText.size, 30, "legacy fonts migrated")
 eq(type(SimpleUnitTextDB.classProfiles.DRUID), "table", "legacy migration gets class layer")
-eq(SimpleUnitTextDB.version, 3, "legacy migration version")
+eq(SimpleUnitTextDB.version, 4, "legacy migration version")
 
 ---------------------------------------------------------------------------
 -- 8. Class unknown (too early in login) falls back to account, uncached.
@@ -286,5 +299,109 @@ eq(view, SimpleUnitTextDB.globalProfiles.Raid, "unknown class renders account pr
 currentClass = "ROGUE"
 view = ns.DB:GetActiveProfile()
 eq(view.secondary, SimpleUnitTextDB.classProfiles.ROGUE.secondary, "class resolved once known")
+
+---------------------------------------------------------------------------
+-- 9. v3 -> v4: the single-frame layout becomes per-element anchors that
+--    reproduce the old look, grouped under player health. Idempotent, with a
+--    backup of the old layout fields.
+---------------------------------------------------------------------------
+local function v3Profile(x, y)
+  return {
+    visibility = { showPlayerHP = true, showPlayerPower = true, showTargetHP = true, showTargetPower = true, showSecondary = true },
+    mainFrame = { point = "BOTTOM", relativeTo = "UIParent", customRelativeTo = "", relativePoint = "BOTTOM", x = x, y = y, width = 400, height = 120, locked = true, bgAlpha = 0.3 },
+    layout = { gap = 20, pLineGap = 14, tLineGap = 2, targetOffsetX = 5, targetOffsetY = -3, playerPowerJustify = "RIGHT", targetPowerJustify = "RIGHT" },
+    player = { hpText = { size = 33 } },
+    secondary = { enabled = true, resourceMode = "COMBO_POINTS", point = "TOP", relativeTo = "SimpleUnitTextFrame", customRelativeTo = "", relativePoint = "BOTTOM", x = 0, y = -16, width = 180, height = 78, locked = true },
+  }
+end
+local v3Global = {
+  version = 3,
+  classLayerEnabled = true,
+  globalProfiles = { Default = v3Profile(0, 300), Raid = v3Profile(50, 250) },
+  classProfiles = {
+    ROGUE = { secondary = { enabled = true, resourceMode = "COMBO_POINTS", point = "TOP", relativeTo = "SimpleUnitTextFrame", customRelativeTo = "", relativePoint = "BOTTOM", x = 10, y = -20, width = 180, height = 78, locked = false } },
+  },
+  exports = {},
+}
+local v3Char = { version = 3, scope = "global", globalProfile = "Default", charProfile = "Default", charProfiles = { Default = v3Profile(-100, 100) }, ui = {} }
+
+ns = login("ROGUE", v3Global, v3Char)
+DB = ns.DB
+view = DB:GetActiveProfile()
+eq(SimpleUnitTextDB.version, 4, "v3 global root migrated to v4")
+eq(SimpleUnitTextCharDB.version, 4, "v3 character root migrated to v4")
+local account = SimpleUnitTextDB.globalProfiles.Default
+eq(account.mainFrame, nil, "old main frame removed after conversion")
+eq(account.layout, nil, "old layout removed after conversion")
+eq(account.hud.locked, true, "lock carried over")
+eq(account.player.hpText.size, 33, "unrelated settings kept")
+-- Old frame BOTTOM (0, 300) 400x120: health text top-right at the frame's
+-- top center - (gap/2, 18) => (-10, 300 + 120 - 18).
+local e = account.elements
+eq(e.playerHealth.relativeTo, "UIParent", "health is the group root on the screen")
+eq(e.playerHealth.point, "TOPRIGHT", "root point")
+eq(e.playerHealth.relativePoint, "BOTTOM", "root keeps the old relative point")
+eq(e.playerHealth.x, -10, "root x")
+eq(e.playerHealth.y, 402, "root y")
+eq(e.playerHealth.bgAlpha, 0.3, "background carried to each line")
+eq(e.playerPower.relativeTo, "playerHealth", "power attached to health")
+eq(e.playerPower.y, -8, "player line gap (14 - 6)")
+eq(e.targetHealth.relativeTo, "playerHealth", "target health attached to health")
+eq(e.targetHealth.point, "TOPLEFT", "target health point")
+eq(e.targetHealth.relativePoint, "TOPRIGHT", "target health relative point")
+eq(e.targetHealth.x, 25, "gap + target offset x")
+eq(e.targetHealth.y, -3, "target offset y")
+eq(e.targetPower.relativeTo, "targetHealth", "target power attached")
+eq(e.targetPower.point, "TOPRIGHT", "right-justified target power keeps its right edge")
+eq(e.targetPower.y, -2, "target line gap")
+eq(e.targetPower.justify, "RIGHT", "target power justify")
+eq(view.visibility.showPlayerAbsorb, false, "new elements start disabled")
+eq(view.visibility.showTargetName, false, "new name line starts disabled")
+local raid = SimpleUnitTextDB.globalProfiles.Raid.elements.playerHealth
+eq(raid.x, 40, "every account profile converted (Raid)")
+eq(SimpleUnitTextCharDB.charProfiles.Default.elements.playerHealth.x, -110, "character profiles converted")
+-- Class-layer secondary was relative to the old frame's BOTTOM; it now hangs
+-- off player health's TOPRIGHT at the same screen spot.
+local classSecondary = SimpleUnitTextDB.classProfiles.ROGUE.secondary
+eq(classSecondary.relativeTo, "playerHealth", "class secondary re-anchored")
+eq(classSecondary.relativePoint, "TOPRIGHT", "class secondary relative point")
+eq(classSecondary.x, 20, "class secondary x (10 + gap/2)")
+eq(classSecondary.y, -122, "class secondary y (-20 - 120 + 18)")
+eq(classSecondary.locked, nil, "per-window lock folded into hud.locked")
+eq(view.secondary.x, 20, "view uses converted class secondary")
+-- Backup of the old fields.
+local backup = SimpleUnitTextDB.layoutBackupV3
+assert(backup and backup.profiles.Default and backup.profiles.Raid, "account layout backup kept")
+eq(backup.profiles.Default.mainFrame.y, 300, "backup holds the old main frame")
+eq(backup.profiles.Default.layout.gap, 20, "backup holds the old layout")
+eq(backup.classSecondary.ROGUE.x, 10, "backup holds the old class secondary anchor")
+assert(SimpleUnitTextCharDB.layoutBackupV3.profiles.Default, "character layout backup kept")
+
+-- Idempotent: logging in again (any class) changes nothing.
+local v4Global, v4Char = logout()
+ns = login("ROGUE", v4Global, v4Char)
+ns.DB:GetActiveProfile()
+local g2, c2 = logout()
+eq(serialize(g2), serialize(v4Global), "v4 global migration idempotent")
+eq(serialize(c2), serialize(v4Char), "v4 character migration idempotent")
+ns.DB:MigrateLegacyLayout(SimpleUnitTextDB.globalProfiles.Default)
+eq(serialize(persist(SimpleUnitTextDB)), serialize(v4Global), "explicit layout migration rerun is a no-op")
+
+-- An old (pre-v4) export string converts on import.
+ns = login("ROGUE", v4Global, v4Char)
+local oldPayload = { version = 1, exportedAt = 1, sourceScope = "global", sourceProfileName = "Old", profile = {
+  mainFrame = { x = 30, y = -200 },
+  layout = { gap = 8 },
+  secondary = { x = 0 },
+} }
+local realBuild = ns.Export.BuildPayload
+ns.Export.BuildPayload = function() return oldPayload end
+local encodedOld = ns.Export:EncodeProfile("global", "Default")
+ns.Export.BuildPayload = realBuild
+assert(ns.Export:Import(encodedOld, "global", "OldImport", false))
+local imported = SimpleUnitTextDB.globalProfiles.OldImport
+eq(imported.mainFrame, nil, "old export converted on import")
+eq(imported.elements.playerHealth.x, 26, "old export position converted (30 - gap/2)")
+eq(imported.elements.playerHealth.y, -138, "old export y converted (-200 + 80 - 18)")
 
 print("PASS: profile layers, class auto-assignment, migration, edit routing, export/import")

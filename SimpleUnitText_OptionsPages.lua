@@ -27,11 +27,6 @@ local flagEntries = {
   { key = "THICKOUTLINE,MONOCHROME", label = "Thick + Mono" },
 }
 
-local justifyEntries = {
-  { key = "LEFT", label = "Left" },
-  { key = "RIGHT", label = "Right" },
-}
-
 local playerHpColorEntries = {
   { key = "CLASS", label = "Class Color" },
   { key = "FIXED", label = "Fixed Color" },
@@ -50,6 +45,16 @@ local powerColorEntries = {
   { key = "CURVE", label = "Color Curve" },
 }
 
+local nameColorEntries = {
+  { key = "REACTION", label = "Reaction / Class" },
+  { key = "FIXED", label = "Fixed Color" },
+}
+
+local secondaryValueModeEntries = {
+  { key = "SCALED", label = "Scaled to Display Max" },
+  { key = "ACTUAL", label = "Actual Count" },
+}
+
 local secondaryColorConfigEntries = {
   { key = "DEFAULT", label = "Default" },
   { key = "COMBO_POINTS", label = "Combo Points" },
@@ -57,6 +62,9 @@ local secondaryColorConfigEntries = {
   { key = "CHI", label = "Chi" },
   { key = "SOUL_FRAGMENTS", label = "Soul Fragments" },
   { key = "SOUL_SHARDS", label = "Soul Shards" },
+  { key = "ARCANE_CHARGES", label = "Arcane Charges" },
+  { key = "ESSENCE", label = "Essence" },
+  { key = "STAGGER", label = "Stagger" },
 }
 
 local playerPowerConfigEntries = {
@@ -118,6 +126,8 @@ local function GetSecondarySuggestedMaxValue(resourceMode)
     HOLY_POWER = 5,
     CHI = 6,
     SOUL_SHARDS = 5,
+    ARCANE_CHARGES = 4,
+    ESSENCE = 5,
   }
   return definitions[resourceMode]
 end
@@ -158,80 +168,37 @@ local function CreateTextGrid(parent, title, getStyle)
   })
 end
 
--- Position entries shared by the main HUD and the secondary window.
-local function CreatePositionEntries(getAnchor, limits)
-  return {
-    {
-      kind = "range",
-      label = "Background %",
-      min = 0,
-      max = 100,
-      step = 1,
-      get = function() return math.floor((getAnchor().bgAlpha or 0) * 100 + 0.5) end,
-      set = function(text) getAnchor().bgAlpha = ns.Clamp(NumberOr(text, 0) / 100, 0, 1) end,
-    },
+-- Text format preset + optional fade for one element (profile.elements).
+local function CreateFormatGrid(parent, title, elementKey, listKey, withFade)
+  local function Element()
+    return GetProfile().elements[elementKey]
+  end
+  local entries = {
     {
       kind = "dropdown",
-      label = "Anchor",
-      entries = ns.Anchors.GetTargetList(),
-      get = function() return getAnchor().relativeTo end,
-      set = function(value) getAnchor().relativeTo = value end,
-    },
-    {
-      kind = "input",
-      label = "Custom Global",
-      width = 170,
-      shown = function() return getAnchor().relativeTo == "CUSTOM" end,
-      get = function() return getAnchor().customRelativeTo or "" end,
-      set = function(text) getAnchor().customRelativeTo = ns.TrimString(text) end,
-    },
-    {
-      kind = "dropdown",
-      label = "Anchor Point",
-      entries = ns.Anchors.GetPointList(),
-      get = function() return getAnchor().point end,
-      set = function(value) getAnchor().point = value end,
-    },
-    {
-      kind = "dropdown",
-      label = "Relative Point",
-      entries = ns.Anchors.GetPointList(),
-      get = function() return getAnchor().relativePoint end,
-      set = function(value) getAnchor().relativePoint = value end,
-    },
-    {
-      kind = "input",
-      label = "Offset X",
-      width = 80,
-      get = function() return getAnchor().x end,
-      set = function(text) getAnchor().x = math.floor(NumberOr(text, getAnchor().x or 0)) end,
-    },
-    {
-      kind = "input",
-      label = "Offset Y",
-      width = 80,
-      get = function() return getAnchor().y end,
-      set = function(text) getAnchor().y = math.floor(NumberOr(text, getAnchor().y or 0)) end,
-    },
-    {
-      kind = "range",
-      label = "Width",
-      min = limits.minWidth,
-      max = limits.maxWidth,
-      step = 1,
-      get = function() return getAnchor().width end,
-      set = function(text) getAnchor().width = math.max(limits.minWidth, NumberOr(text, getAnchor().width or limits.defaultWidth)) end,
-    },
-    {
-      kind = "range",
-      label = "Height",
-      min = limits.minHeight,
-      max = limits.maxHeight,
-      step = 1,
-      get = function() return getAnchor().height end,
-      set = function(text) getAnchor().height = math.max(limits.minHeight, NumberOr(text, getAnchor().height or limits.defaultHeight)) end,
+      label = "Text Format",
+      width = 230,
+      entries = function() return ns.Formats.GetPresetEntries(listKey) end,
+      get = function() return Element().format end,
+      set = function(value) Element().format = value end,
     },
   }
+  if withFade then
+    entries[#entries + 1] = {
+      kind = "toggle",
+      label = "Hide at Full Health",
+      get = function() return Element().fadeAtFull end,
+      set = function(checked) Element().fadeAtFull = checked end,
+    }
+  end
+  return Widgets.CreateSettingsGrid(parent, title, entries, {
+    hint = function()
+      if Element().format == "MISSING" then
+        return "Missing shows nothing while the unit is at full."
+      end
+      return ""
+    end,
+  })
 end
 
 -- Override editor helpers shared by player power types and secondary resources.
@@ -346,18 +313,11 @@ end
 --------------------------------------------------------------------------------
 
 local function IsSecondaryEnabled()
-  local profile = GetProfile()
-  return profile.visibility.showSecondary == true and profile.secondary.enabled == true
+  return ns.Layout.IsEnabled(GetProfile(), "secondary")
 end
 
 local function SetSecondaryEnabled(checked)
-  local profile = GetProfile()
-  -- secondary.enabled is the per-class switch (class layer); keep the
-  -- account-wide visibility flag on so other classes keep their choice.
-  if checked then
-    profile.visibility.showSecondary = true
-  end
-  profile.secondary.enabled = checked
+  ns.Layout.SetEnabled(GetProfile(), "secondary", checked)
 end
 
 local function VisibilityToggle(label, key)
@@ -369,87 +329,107 @@ local function VisibilityToggle(label, key)
   }
 end
 
+local function AlphaRange(label, key)
+  return {
+    kind = "range",
+    label = label,
+    min = 0,
+    max = 100,
+    step = 5,
+    get = function() return math.floor((GetProfile().visibility[key] or 1) * 100 + 0.5) end,
+    set = function(text) GetProfile().visibility[key] = ns.Clamp(NumberOr(text, 100) / 100, 0, 1) end,
+  }
+end
+
+local function Hud()
+  return GetProfile().hud
+end
+
 ConfigWindow:RegisterPage({
   key = "general",
   label = "General",
-  hint = "HUD visibility, position and spacing.",
+  hint = "Which elements are shown, fade rules and text style.",
   icon = "Interface\\Icons\\INV_Misc_Gear_01",
   order = 10,
   build = function(page)
     local content = page.content
 
-    local visibility = Widgets.CreateSettingsGrid(content, "Visibility", {
+    local elements = Widgets.CreateSettingsGrid(content, "Elements", {
       VisibilityToggle("Show Player Health", "showPlayerHP"),
       VisibilityToggle("Show Player Power", "showPlayerPower"),
+      VisibilityToggle("Show Player Shields", "showPlayerAbsorb"),
+      VisibilityToggle("Show Target Name", "showTargetName"),
       VisibilityToggle("Show Target Health", "showTargetHP"),
       VisibilityToggle("Show Target Power", "showTargetPower"),
       { kind = "toggle", label = "Show Secondary Resource", get = IsSecondaryEnabled, set = SetSecondaryEnabled },
     })
 
-    local function MainFrame()
-      return GetProfile().mainFrame
-    end
-    local frameEntries = CreatePositionEntries(MainFrame, {
-      minWidth = 280, maxWidth = 1600, defaultWidth = 520,
-      minHeight = 100, maxHeight = 800, defaultHeight = 160,
+    local fade = Widgets.CreateSettingsGrid(content, "Fade & Hide", {
+      AlphaRange("In Combat %", "combatAlpha"),
+      AlphaRange("Out of Combat %", "oocAlpha"),
+      AlphaRange("Out of Combat, No Target %", "oocNoTargetAlpha"),
+      VisibilityToggle("Hide in Vehicles", "hideInVehicle"),
+      VisibilityToggle("Hide in Pet Battles", "hideInPetBattle"),
+    }, {
+      hint = "Applies to the whole HUD; the options window shows it at full opacity while unlocked. Health text can hide at full health (Player / Target > Health).",
     })
-    frameEntries[#frameEntries + 1] = {
-      kind = "button",
-      label = "Main HUD Position",
-      text = "Reset Position",
-      width = 130,
-      onClick = function()
-        local defaults = ns.DB:NewDefaultProfile()
-        GetProfile().mainFrame = ns.DeepCopy(defaults.mainFrame)
-        Widgets.NotifyChanged()
-      end,
-    }
-    local frameGrid = Widgets.CreateSettingsGrid(content, "Frame", frameEntries)
 
-    local function LayoutValue(key)
-      return GetProfile().layout[key]
-    end
-    local spacingGrid = Widgets.CreateSettingsGrid(content, "Spacing & Alignment", {
+    local textStyle = Widgets.CreateSettingsGrid(content, "Text Style", {
       {
-        kind = "range", label = "Player / Target Gap", min = 0, max = 200, step = 1,
-        get = function() return LayoutValue("gap") end,
-        set = function(text) GetProfile().layout.gap = math.max(0, NumberOr(text, LayoutValue("gap") or 8)) end,
+        kind = "toggle",
+        label = "Font Shadow",
+        get = function() return Hud().fontShadow end,
+        set = function(checked) Hud().fontShadow = checked end,
       },
       {
-        kind = "range", label = "Player Health to Power", min = 0, max = 100, step = 1,
-        get = function() return LayoutValue("pLineGap") end,
-        set = function(text) GetProfile().layout.pLineGap = math.max(0, NumberOr(text, LayoutValue("pLineGap") or 10)) end,
+        kind = "range",
+        label = "Shadow Opacity %",
+        min = 0,
+        max = 100,
+        step = 5,
+        shown = function() return Hud().fontShadow == true end,
+        get = function() return math.floor((Hud().shadowAlpha or 1) * 100 + 0.5) end,
+        set = function(text) Hud().shadowAlpha = ns.Clamp(NumberOr(text, 100) / 100, 0, 1) end,
       },
       {
-        kind = "range", label = "Target Health to Power", min = 0, max = 100, step = 1,
-        get = function() return LayoutValue("tLineGap") end,
-        set = function(text) GetProfile().layout.tLineGap = math.max(0, NumberOr(text, LayoutValue("tLineGap") or 0)) end,
+        kind = "input",
+        label = "Shadow Offset X",
+        width = 80,
+        shown = function() return Hud().fontShadow == true end,
+        get = function() return Hud().shadowOffsetX end,
+        set = function(text) Hud().shadowOffsetX = ns.Clamp(NumberOr(text, 1), -5, 5) end,
       },
       {
-        kind = "input", label = "Target Offset X", width = 80,
-        get = function() return LayoutValue("targetOffsetX") end,
-        set = function(text) GetProfile().layout.targetOffsetX = math.floor(NumberOr(text, LayoutValue("targetOffsetX") or 0)) end,
+        kind = "input",
+        label = "Shadow Offset Y",
+        width = 80,
+        shown = function() return Hud().fontShadow == true end,
+        get = function() return Hud().shadowOffsetY end,
+        set = function(text) Hud().shadowOffsetY = ns.Clamp(NumberOr(text, -1), -5, 5) end,
+      },
+    })
+
+    local status = Widgets.CreateSettingsGrid(content, "Status Text", {
+      {
+        kind = "toggle",
+        label = "Dead / Ghost / Offline",
+        get = function() return Hud().statusText end,
+        set = function(checked) Hud().statusText = checked end,
       },
       {
-        kind = "input", label = "Target Offset Y", width = 80,
-        get = function() return LayoutValue("targetOffsetY") end,
-        set = function(text) GetProfile().layout.targetOffsetY = math.floor(NumberOr(text, LayoutValue("targetOffsetY") or 0)) end,
+        kind = "color",
+        label = "Status Color",
+        shown = function() return Hud().statusText == true end,
+        get = function() return Hud().statusColor end,
+        set = function(color) Hud().statusColor = color end,
       },
-      {
-        kind = "dropdown", label = "Player Power Align", entries = justifyEntries,
-        get = function() return LayoutValue("playerPowerJustify") end,
-        set = function(value) GetProfile().layout.playerPowerJustify = value end,
-      },
-      {
-        kind = "dropdown", label = "Target Power Align", entries = justifyEntries,
-        get = function() return LayoutValue("targetPowerJustify") end,
-        set = function(value) GetProfile().layout.targetPowerJustify = value end,
-      },
+    }, {
+      hint = "Replaces the health number with DEAD, GHOST or OFFLINE instead of a misleading 0.",
     })
 
     page.sections = {
-      { key = "visibility", label = "Visibility", body = Widgets.CreateStack(content, { visibility }) },
-      { key = "layout", label = "Layout", body = Widgets.CreateStack(content, { frameGrid, spacingGrid }) },
+      { key = "visibility", label = "Visibility", body = Widgets.CreateStack(content, { elements, fade }) },
+      { key = "style", label = "Style", body = Widgets.CreateStack(content, { textStyle, status }) },
     }
   end,
 })
@@ -490,11 +470,13 @@ ConfigWindow:RegisterPage({
     })
 
     local healthBody = Widgets.CreateStack(content, {
+      CreateFormatGrid(content, "Health Format", "playerHealth", "health", true),
       CreateTextGrid(content, "Health Text", function() return Player().hpText end),
       ColorOptions.CreateColorSection(content, "Health Color", playerHpColorEntries, Player, "hpColorMode", "hpFixedColor", "hpCurve"),
     })
 
     local powerBody = Widgets.CreateStack(content, {
+      CreateFormatGrid(content, "Power Format", "playerPower", "playerPower", false),
       CreateOverrideSelectorGrid(content, "Edit Power Type", "Power Type", state, playerPowerConfigEntries, access, "Base settings for all power types."),
       CreateTextGrid(content, "Power Text", function()
         if access.IsDefault() then
@@ -505,9 +487,54 @@ ConfigWindow:RegisterPage({
       ColorOptions.CreateColorSection(content, "Power Color", powerColorEntries, function() return colorProxy end, "colorMode", "fixedColor", "colorCurve"),
     })
 
+    local function Shields()
+      return GetProfile().elements.playerAbsorb
+    end
+    local function ShieldsEnabled()
+      return GetProfile().visibility.showPlayerAbsorb == true
+    end
+    local shieldGrid = Widgets.CreateSettingsGrid(content, "Shields", {
+      VisibilityToggle("Show Shields", "showPlayerAbsorb"),
+      {
+        kind = "dropdown",
+        label = "Text Format",
+        width = 200,
+        shown = ShieldsEnabled,
+        entries = function() return ns.Formats.GetPresetEntries("absorb") end,
+        get = function() return Shields().format end,
+        set = function(value) Shields().format = value end,
+      },
+      {
+        kind = "toggle",
+        label = "Show Heal Absorbs",
+        shown = ShieldsEnabled,
+        get = function() return Shields().showHealAbsorb end,
+        set = function(checked) Shields().showHealAbsorb = checked end,
+      },
+      {
+        kind = "color",
+        label = "Shield Color",
+        shown = ShieldsEnabled,
+        get = function() return Player().absorbColor end,
+        set = function(color) Player().absorbColor = color end,
+      },
+      {
+        kind = "color",
+        label = "Heal Absorb Color",
+        shown = function() return ShieldsEnabled() and Shields().showHealAbsorb == true end,
+        get = function() return Player().healAbsorbColor end,
+        set = function(color) Player().healAbsorbColor = color end,
+      },
+    }, {
+      hint = "Damage absorbs as +amount, heal absorbs as -amount; empty while there is no shield.",
+    })
+    local shieldText = CreateTextGrid(content, "Shield Text", function() return Player().absorbText end)
+    shieldText.shownFn = ShieldsEnabled
+
     page.sections = {
       { key = "health", label = "Health", body = healthBody },
       { key = "power", label = "Power", body = powerBody },
+      { key = "shields", label = "Shields", body = Widgets.CreateStack(content, { shieldGrid, shieldText }) },
     }
   end,
 })
@@ -527,12 +554,16 @@ ConfigWindow:RegisterPage({
     local function Target()
       return GetProfile().target
     end
+    local function NameElement()
+      return GetProfile().elements.targetName
+    end
 
     page.sections = {
       {
         key = "health",
         label = "Health",
         body = Widgets.CreateStack(content, {
+          CreateFormatGrid(content, "Health Format", "targetHealth", "health", true),
           CreateTextGrid(content, "Health Text", function() return Target().hpText end),
           ColorOptions.CreateColorSection(content, "Health Color", targetHpColorEntries, Target, "hpColorMode", "hpFixedColor", "hpCurve"),
         }),
@@ -541,8 +572,56 @@ ConfigWindow:RegisterPage({
         key = "power",
         label = "Power",
         body = Widgets.CreateStack(content, {
+          CreateFormatGrid(content, "Power Format", "targetPower", "targetPower", false),
           CreateTextGrid(content, "Power Text", function() return Target().powerText end),
           ColorOptions.CreateColorSection(content, "Power Color", powerColorEntries, Target, "powerColorMode", "powerFixedColor", "powerCurve"),
+        }),
+      },
+      {
+        key = "name",
+        label = "Name",
+        body = Widgets.CreateStack(content, {
+          Widgets.CreateSettingsGrid(content, "Name Line", {
+            VisibilityToggle("Show Target Name", "showTargetName"),
+            {
+              kind = "range",
+              label = "Max Width",
+              min = 40,
+              max = 600,
+              step = 1,
+              get = function() return NameElement().maxWidth end,
+              set = function(text) NameElement().maxWidth = math.max(40, NumberOr(text, NameElement().maxWidth or 180)) end,
+            },
+            {
+              kind = "toggle",
+              label = "Show Level",
+              get = function() return NameElement().showLevel end,
+              set = function(checked) NameElement().showLevel = checked end,
+            },
+            {
+              kind = "toggle",
+              label = "Elite / Rare / Boss Marker",
+              get = function() return NameElement().showClassification end,
+              set = function(checked) NameElement().showClassification = checked end,
+            },
+            {
+              kind = "dropdown",
+              label = "Name Color",
+              entries = nameColorEntries,
+              get = function() return Target().nameColorMode end,
+              set = function(value) Target().nameColorMode = value end,
+            },
+            {
+              kind = "color",
+              label = "Fixed Color",
+              shown = function() return Target().nameColorMode == "FIXED" end,
+              get = function() return Target().nameFixedColor end,
+              set = function(color) Target().nameFixedColor = color end,
+            },
+          }, {
+            hint = "Level first, then the name; long names are cut off at the max width. Markers: + elite, R rare, R+ rare elite, B boss.",
+          }),
+          CreateTextGrid(content, "Name Text", function() return Target().nameText end),
         }),
       },
     }
@@ -556,7 +635,7 @@ ConfigWindow:RegisterPage({
 ConfigWindow:RegisterPage({
   key = "secondary",
   label = "Secondary",
-  hint = "Combo points, holy power, chi, soul shards and fragments.",
+  hint = "Combo points, holy power, chi, soul shards and fragments, arcane charges, essence, stagger.",
   icon = "Interface\\Icons\\INV_Misc_Gem_Pearl_05",
   order = 40,
   build = function(page)
@@ -608,11 +687,28 @@ ConfigWindow:RegisterPage({
         end,
       },
       {
+        kind = "dropdown",
+        label = "Value Mode",
+        width = 190,
+        shown = function() return Secondary().resourceMode ~= "STAGGER" end,
+        entries = secondaryValueModeEntries,
+        get = function() return Secondary().valueMode end,
+        set = function(value) Secondary().valueMode = value end,
+      },
+      {
         kind = "input",
         label = "Display Max",
         width = 70,
+        shown = function() return Secondary().valueMode ~= "ACTUAL" end,
         get = function() return Secondary().maxValue end,
         set = function(text) Secondary().maxValue = math.max(1, NumberOr(text, Secondary().maxValue or 5)) end,
+      },
+      {
+        kind = "toggle",
+        label = "Show \" / Max\"",
+        shown = function() return Secondary().resourceMode ~= "STAGGER" end,
+        get = function() return Secondary().showMax end,
+        set = function(checked) Secondary().showMax = checked end,
       },
       {
         kind = "toggle",
@@ -628,32 +724,16 @@ ConfigWindow:RegisterPage({
       },
     })
     displayGrid.shownFn = IsSecondaryEnabled
-
-    local positionEntries = CreatePositionEntries(Secondary, {
-      minWidth = 90, maxWidth = 800, defaultWidth = 180,
-      minHeight = 40, maxHeight = 400, defaultHeight = 78,
-    })
-    positionEntries[#positionEntries + 1] = {
-      kind = "button",
-      label = "Secondary Position",
-      text = "Reset Position",
-      width = 130,
-      onClick = function()
-        local defaults = ns.DB:NewDefaultProfile()
-        local current = Secondary()
-        current.point = defaults.secondary.point
-        current.relativeTo = defaults.secondary.relativeTo
-        current.customRelativeTo = defaults.secondary.customRelativeTo
-        current.relativePoint = defaults.secondary.relativePoint
-        current.x = defaults.secondary.x
-        current.y = defaults.secondary.y
-        current.width = defaults.secondary.width
-        current.height = defaults.secondary.height
-        Widgets.NotifyChanged()
-      end,
-    }
-    local positionGrid = Widgets.CreateSettingsGrid(content, "Position", positionEntries)
-    positionGrid.shownFn = IsSecondaryEnabled
+    displayGrid.hintText = function()
+      if Secondary().valueMode == "ACTUAL" then
+        return "Shows the real count. Position, size and background are on the Layout page."
+      end
+      return "Scaled maps the resource onto 0 - Display Max (pre-v4 behavior). Position, size and background are on the Layout page."
+    end
+    if not displayGrid.hint then
+      displayGrid.hint = Widgets.CreateLabel(displayGrid, "", "bodySmall", "textMuted")
+      displayGrid.hint:SetJustifyV("TOP")
+    end
 
     -- Color tab ------------------------------------------------------------
     local colorBody = Widgets.CreateStack(content, {
@@ -673,7 +753,7 @@ ConfigWindow:RegisterPage({
     local valueGrid = CreateTextGrid(content, "Value Text", function() return Secondary().valueStyle end)
 
     page.sections = {
-      { key = "general", label = "General", body = Widgets.CreateStack(content, { enableGrid, displayGrid, positionGrid }) },
+      { key = "general", label = "General", body = Widgets.CreateStack(content, { enableGrid, displayGrid }) },
       { key = "color", label = "Color", enabled = IsSecondaryEnabled, body = colorBody },
       { key = "text", label = "Text", enabled = IsSecondaryEnabled, body = Widgets.CreateStack(content, { labelGrid, valueGrid }) },
     }

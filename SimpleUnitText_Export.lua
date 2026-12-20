@@ -198,6 +198,9 @@ function Export:BuildPayload(scope, profileName)
 
   return {
     version = 1,
+    -- Payloads without layoutVersion predate per-element windows; their
+    -- main-frame layout is converted on import.
+    layoutVersion = ns.DB_VERSION,
     exportedAt = time(),
     sourceScope = scope,
     sourceProfileName = profileName,
@@ -251,6 +254,9 @@ function Export:Import(text, targetScope, targetProfileName, replaceCurrent)
     return nil, err
   end
 
+  if payload.layoutVersion == nil then
+    ns.DB:MigrateLegacyLayout(payload.profile)
+  end
   local profile = ns.DB:NewDefaultProfile()
   ns.MergeDefaults(payload.profile, profile)
   profile = payload.profile

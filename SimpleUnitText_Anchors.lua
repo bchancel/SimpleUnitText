@@ -15,11 +15,11 @@ local pointEntries = {
   { key = "BOTTOMRIGHT", label = "Bottom Right" },
 }
 
+-- Frame anchor targets outside the HUD. HUD elements anchor to each other by
+-- element key (see SimpleUnitText_Layout.lua); the old single "Main HUD"
+-- frame no longer exists and is converted by the v4 migration.
 local targets = {
   { key = "UIParent", label = "Screen" },
-  { key = "SimpleUnitTextFrame", label = "Main HUD" },
-  { key = "SimpleUnitTextSecondaryFrame", label = "Secondary Window" },
-  { key = "SimpleUnitTextConfigWindow", label = "Config Window" },
   { key = "PlayerFrame", label = "Player Frame" },
   { key = "TargetFrame", label = "Target Frame" },
   { key = "FocusFrame", label = "Focus Frame" },

@@ -27,7 +27,7 @@ for _, sectionKey in ipairs(CLASS_PROFILE_SECTIONS) do
   CLASS_SECTION_SET[sectionKey] = true
 end
 
-local DB_VERSION = 3
+local DB_VERSION = 4
 ns.DB_VERSION = DB_VERSION
 
 local function NewTextStyle(size, fontFile, flags)
@@ -80,50 +80,61 @@ function DB:NewSecondaryColorOverrideConfig()
   }
 end
 
+function DB:NewHudConfig()
+  return {
+    locked = false,
+    scale = 1,
+    snap = true,
+    snapDistance = 10,
+    fontShadow = false,
+    shadowOffsetX = 1,
+    shadowOffsetY = -1,
+    shadowAlpha = 1,
+    statusText = false,
+    statusColor = ns.MakeColor(0.62, 0.62, 0.62, 1),
+  }
+end
+
 function DB:NewDefaultProfile()
+  local secondaryAnchor = ns.Layout.NewDefaultSecondaryAnchor()
   return {
     visibility = {
       showPlayerHP = true,
       showPlayerPower = true,
+      showPlayerAbsorb = false,
+      showTargetName = false,
       showTargetHP = true,
       showTargetPower = true,
       showSecondary = false,
+      -- Fade rules (1 = fully visible). Public game state only.
+      combatAlpha = 1,
+      oocAlpha = 1,
+      oocNoTargetAlpha = 1,
+      hideInVehicle = false,
+      hideInPetBattle = false,
     },
-    layout = {
-      gap = 8,
-      pLineGap = 10,
-      tLineGap = 0,
-      targetOffsetX = 0,
-      targetOffsetY = 0,
-      playerPowerJustify = "RIGHT",
-      targetPowerJustify = "LEFT",
-    },
-    mainFrame = {
-      point = "CENTER",
-      relativeTo = "UIParent",
-      customRelativeTo = "",
-      relativePoint = "CENTER",
-      x = 0,
-      y = -200,
-      width = 520,
-      height = 160,
-      locked = false,
-      bgAlpha = 0.0,
-    },
+    -- Account-wide HUD settings: one lock for every element window, snapping,
+    -- global scale, font shadow and dead/ghost/offline status text.
+    hud = self:NewHudConfig(),
+    -- Per-element window anchors and display options (see SimpleUnitText_Layout.lua).
+    elements = ns.Layout.NewDefaultElements(),
     secondary = {
       enabled = false,
-      point = "TOP",
-      relativeTo = "SimpleUnitTextFrame",
-      customRelativeTo = "",
-      relativePoint = "BOTTOM",
-      x = 0,
-      y = -16,
+      point = secondaryAnchor.point,
+      relativeTo = secondaryAnchor.relativeTo,
+      customRelativeTo = secondaryAnchor.customRelativeTo,
+      relativePoint = secondaryAnchor.relativePoint,
+      x = secondaryAnchor.x,
+      y = secondaryAnchor.y,
       width = 180,
       height = 78,
-      locked = false,
       bgAlpha = 0.0,
       resourceMode = "AUTO",
       maxValue = 5,
+      -- SCALED keeps the pre-v4 remapping onto 0..maxValue; ACTUAL shows the
+      -- real count. showMax appends " / max".
+      valueMode = "SCALED",
+      showMax = false,
       hideWhenInactive = false,
       showLabel = true,
       colorMode = "POWER",
@@ -137,6 +148,7 @@ function DB:NewDefaultProfile()
     player = {
       hpText = NewTextStyle(44, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
       powerText = NewTextStyle(34, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
+      absorbText = NewTextStyle(15, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
       hpColorMode = "CLASS",
       hpFixedColor = ns.MakeColor(1, 1, 1, 1),
       hpCurve = NewCurveDefinition(defaultHealthCurvePoints, "Linear"),
@@ -145,16 +157,21 @@ function DB:NewDefaultProfile()
       powerCurve = NewCurveDefinition(defaultManaCurvePoints, "Linear"),
       powerOverrides = {},
       powerSpecOverrides = {},
+      absorbColor = ns.MakeColor(1.00, 0.86, 0.40, 1),
+      healAbsorbColor = ns.MakeColor(0.95, 0.32, 0.32, 1),
     },
     target = {
       hpText = NewTextStyle(22, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
       powerText = NewTextStyle(16, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
+      nameText = NewTextStyle(14, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
       hpColorMode = "REACTION",
       hpFixedColor = ns.MakeColor(1, 0, 0, 1),
       hpCurve = NewCurveDefinition(defaultHealthCurvePoints, "Linear"),
       powerColorMode = "POWER",
       powerFixedColor = ns.MakeColor(0.12, 0.62, 1.00, 1),
       powerCurve = NewCurveDefinition(defaultManaCurvePoints, "Linear"),
+      nameColorMode = "REACTION",
+      nameFixedColor = ns.MakeColor(1, 1, 1, 1),
     },
   }
 end
@@ -305,12 +322,73 @@ local function NormalizeSecondaryColorSpecOverrides(profile)
   end)
 end
 
+local VALID_JUSTIFY = { LEFT = true, CENTER = true, RIGHT = true }
+
+local function NormalizeElements(profile)
+  for _, definition in ipairs(ns.Layout.ELEMENTS) do
+    local element = definition.key ~= "secondary" and profile.elements[definition.key] or nil
+    if type(element) == "table" then
+      if definition.presetList then
+        element.format = ns.Formats.NormalizePreset(definition.presetList, element.format)
+      end
+      if not VALID_JUSTIFY[element.justify] then
+        element.justify = ns.Layout.NewElementSettings(definition.key).justify
+      end
+      element.width = math.max(0, tonumber(element.width) or 0)
+      element.x = tonumber(element.x) or 0
+      element.y = tonumber(element.y) or 0
+    end
+  end
+  if profile.secondary.valueMode ~= "ACTUAL" then
+    profile.secondary.valueMode = "SCALED"
+  end
+  profile.hud.scale = ns.Clamp(profile.hud.scale or 1, 0.5, 2)
+  profile.hud.snapDistance = ns.Clamp(profile.hud.snapDistance or 10, 0, 40)
+end
+
+-- v3 -> v4: converts the single main-frame layout (main frame anchor, gaps,
+-- line gaps, target offset, justify, Blizzard-frame anchoring) into
+-- per-element anchors that reproduce the old on-screen positions, grouped
+-- under the player health element. A profile without an `elements` section
+-- is pre-v4; afterwards the section exists, so this is idempotent. Missing
+-- legacy fields (export strings omit defaults) use the old defaults.
+function DB:MigrateLegacyLayout(profile)
+  if type(profile) ~= "table" or type(profile.elements) == "table" then
+    return false
+  end
+
+  local mainFrame = type(profile.mainFrame) == "table" and profile.mainFrame or {}
+  local layout = type(profile.layout) == "table" and profile.layout or {}
+  local elements, geometry = ns.Layout.BuildElementsFromLegacy(mainFrame, layout)
+  profile.elements = elements
+
+  if type(profile.hud) ~= "table" then
+    profile.hud = {}
+  end
+  if profile.hud.locked == nil then
+    -- One Lock HUD toggle now covers every element; the old toggle wrote the
+    -- main frame and the secondary window together.
+    profile.hud.locked = mainFrame.locked == true
+  end
+
+  if type(profile.secondary) ~= "table" then
+    profile.secondary = {}
+  end
+  ns.Layout.ConvertLegacySecondaryAnchor(profile.secondary, geometry, true)
+
+  profile.mainFrame = nil
+  profile.layout = nil
+  return true
+end
+
 local function NormalizeProfile(profile)
   if type(profile) ~= "table" then
     profile = DB:NewDefaultProfile()
   end
 
+  DB:MigrateLegacyLayout(profile)
   ns.MergeDefaults(profile, DB:NewDefaultProfile())
+  NormalizeElements(profile)
   MigratePowerSection(profile.player)
   MigratePowerSection(profile.target)
   NormalizePlayerPowerOverrides(profile)
@@ -345,18 +423,30 @@ function DB:ImportLegacyProfile(legacyProfile)
   profile.visibility.showTargetPower = legacy.showTargetPower ~= false
   profile.visibility.showSecondary = false
 
-  profile.layout.gap = tonumber(legacy.gap) or profile.layout.gap
-  profile.layout.pLineGap = tonumber(legacy.pLineGap) or profile.layout.pLineGap
-  profile.layout.tLineGap = tonumber(legacy.tLineGap) or profile.layout.tLineGap
-  profile.layout.targetOffsetX = tonumber(legacy.targetOffsetX) or profile.layout.targetOffsetX
-  profile.layout.targetOffsetY = tonumber(legacy.targetOffsetY) or profile.layout.targetOffsetY
-  profile.layout.playerPowerJustify = legacy.playerPowerJustify == "LEFT" and "LEFT" or "RIGHT"
-  profile.layout.targetPowerJustify = legacy.targetPowerJustify == "RIGHT" and "RIGHT" or "LEFT"
+  -- Rebuild the pre-v4 layout fields, then convert them like any v3 profile.
+  local mainFrame = ns.DeepCopy(ns.Layout.LEGACY_MAIN_FRAME)
+  local layout = ns.DeepCopy(ns.Layout.LEGACY_LAYOUT)
+  layout.gap = tonumber(legacy.gap) or layout.gap
+  layout.pLineGap = tonumber(legacy.pLineGap) or layout.pLineGap
+  layout.tLineGap = tonumber(legacy.tLineGap) or layout.tLineGap
+  layout.targetOffsetX = tonumber(legacy.targetOffsetX) or layout.targetOffsetX
+  layout.targetOffsetY = tonumber(legacy.targetOffsetY) or layout.targetOffsetY
+  layout.playerPowerJustify = legacy.playerPowerJustify == "LEFT" and "LEFT" or "RIGHT"
+  layout.targetPowerJustify = legacy.targetPowerJustify == "RIGHT" and "RIGHT" or "LEFT"
 
-  profile.mainFrame.x = tonumber(legacy.frameX) or profile.mainFrame.x
-  profile.mainFrame.y = tonumber(legacy.frameY) or profile.mainFrame.y
-  profile.mainFrame.locked = legacy.lockFrame == true
-  profile.mainFrame.bgAlpha = tonumber(legacy.bgAlpha) or profile.mainFrame.bgAlpha
+  mainFrame.x = tonumber(legacy.frameX) or mainFrame.x
+  mainFrame.y = tonumber(legacy.frameY) or mainFrame.y
+  mainFrame.locked = legacy.lockFrame == true
+  mainFrame.bgAlpha = tonumber(legacy.bgAlpha) or mainFrame.bgAlpha
+
+  profile.elements = nil
+  profile.hud.locked = nil
+  profile.mainFrame = mainFrame
+  profile.layout = layout
+  for field, value in pairs(ns.Layout.LEGACY_SECONDARY_ANCHOR) do
+    profile.secondary[field] = value
+  end
+  self:MigrateLegacyLayout(profile)
 
   profile.player.hpText = ApplyStyleMigration(tonumber(legacy.fontPHp) or profile.player.hpText.size, legacy.fontPathPHp)
   profile.player.powerText = ApplyStyleMigration(tonumber(legacy.fontPPow) or profile.player.powerText.size, legacy.fontPathPPow)
@@ -458,6 +548,67 @@ local function SeedClassLayer(globalRoot, classToken, seedProfile)
   return layer, true
 end
 
+local LAYOUT_V4 = 4
+
+-- Keeps a copy of every pre-v4 layout (main frame + gaps, class secondary
+-- anchors) in the SavedVariables root, never in profiles or exports, so the
+-- v4 conversion loses nothing even if the addon is rolled back.
+local function BackupLegacyLayouts(root, containerKey, classProfiles)
+  if type(root) ~= "table" or type(root.layoutBackupV3) == "table" then
+    return
+  end
+  local backup = { profiles = {}, classSecondary = {} }
+  local any = false
+  for name, profile in pairs(type(root[containerKey]) == "table" and root[containerKey] or {}) do
+    if type(profile) == "table" and type(profile.elements) ~= "table"
+      and (type(profile.mainFrame) == "table" or type(profile.layout) == "table")
+    then
+      local secondaryAnchor = {}
+      if type(profile.secondary) == "table" then
+        for _, field in ipairs(ns.Layout.ANCHOR_FIELDS) do
+          secondaryAnchor[field] = profile.secondary[field]
+        end
+        secondaryAnchor.locked = profile.secondary.locked
+      end
+      backup.profiles[name] = {
+        mainFrame = ns.DeepCopy(profile.mainFrame),
+        layout = ns.DeepCopy(profile.layout),
+        secondary = secondaryAnchor,
+      }
+      any = true
+    end
+  end
+  for classToken, layer in pairs(classProfiles or {}) do
+    if type(layer) == "table" and type(layer.secondary) == "table" and layer.secondary.relativeTo == "SimpleUnitTextFrame" then
+      local secondaryAnchor = {}
+      for _, field in ipairs(ns.Layout.ANCHOR_FIELDS) do
+        secondaryAnchor[field] = layer.secondary[field]
+      end
+      backup.classSecondary[classToken] = secondaryAnchor
+      any = true
+    end
+  end
+  if any then
+    root.layoutBackupV3 = backup
+  end
+end
+
+-- v3 -> v4 for the class layers: their secondary anchor may reference the
+-- old main frame. Class layers are shared by every account profile, so the
+-- conversion uses the account profile this (first upgraded) character uses
+-- as the geometry reference. Idempotent: converted anchors no longer
+-- reference the old frame.
+function DB:MigrateClassLayersToV4(globalRoot, referenceProfile)
+  local reference = type(referenceProfile) == "table" and referenceProfile or {}
+  local geometry = ns.Layout.LegacyGeometry(reference.mainFrame, reference.layout)
+  for _, classToken in ipairs(ns.SortedKeys(globalRoot.classProfiles or {})) do
+    local layer = globalRoot.classProfiles[classToken]
+    if type(layer) == "table" and type(layer.secondary) == "table" then
+      ns.Layout.ConvertLegacySecondaryAnchor(layer.secondary, geometry, false)
+    end
+  end
+end
+
 -- v2 -> v3: add the account-wide class layer. Existing global and character
 -- profiles are left untouched (their class-owned sections stay stored and act
 -- as the seed for classes that have no class layer yet). Idempotent.
@@ -540,6 +691,28 @@ function DB:Initialize()
     -- A brand-new character root has nothing to migrate; its class layer is
     -- resolved (and seeded if needed) on first use.
     SimpleUnitTextCharDB = self:NewCharacterRoot()
+  end
+
+  -- v3 -> v4 layout conversion. Must run before the root MergeDefaults
+  -- below: the root defaults contain a default "Default" profile, and merging
+  -- it first would give a stored v3 "Default" profile v4 element defaults and
+  -- skip its conversion. Backup and class layers first (they read the old
+  -- main frame), then every stored profile's own layout.
+  if (tonumber(SimpleUnitTextDB.version) or 0) < LAYOUT_V4 then
+    BackupLegacyLayouts(SimpleUnitTextDB, "globalProfiles", SimpleUnitTextDB.classProfiles)
+    local profiles = SimpleUnitTextDB.globalProfiles
+    if type(SimpleUnitTextDB.classProfiles) == "table" then
+      self:MigrateClassLayersToV4(SimpleUnitTextDB, profiles[SimpleUnitTextCharDB.globalProfile] or profiles[DEFAULT_PROFILE_NAME])
+    end
+  end
+  if (tonumber(SimpleUnitTextCharDB.version) or 0) < LAYOUT_V4 then
+    BackupLegacyLayouts(SimpleUnitTextCharDB, "charProfiles", nil)
+  end
+  for _, profile in pairs(SimpleUnitTextDB.globalProfiles) do
+    self:MigrateLegacyLayout(profile)
+  end
+  for _, profile in pairs(SimpleUnitTextCharDB.charProfiles) do
+    self:MigrateLegacyLayout(profile)
   end
 
   -- MergeDefaults never overwrites an existing `version`, so the explicit

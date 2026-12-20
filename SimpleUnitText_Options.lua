@@ -30,6 +30,35 @@ local function GetAddonVersion()
   return version
 end
 
+-- Width of a page's scroll content, derived from the window's explicit size.
+-- Anchored frames report 0 (or a stale size) until the client resolves their
+-- rects, which is what left the settings grids in a single narrow column on
+-- the first open; the window size is always known.
+local function GetContentWidth()
+  local frame = ConfigWindow.frame
+  local windowWidth = frame and tonumber(frame:GetWidth()) or 0
+  if windowWidth < 200 then
+    windowWidth = tonumber(ns.DB:GetConfigWindowState().width) or 1100
+  end
+  -- window - sidebar (inset 1) - editor inset 1 - page host padding - page
+  -- host right inset - scroll bar inset - content margin.
+  local width = windowWidth - 1 - Layout.sidebarWidth - 1 - Layout.panelPadding - 14 - Layout.scrollBarInset - 6
+  return math.max(400, math.floor(width))
+end
+
+local function GetScrollHeight(page, hasTabs)
+  local height = tonumber(page.scroll:GetHeight()) or 0
+  if height > 50 then
+    return height
+  end
+  local frame = ConfigWindow.frame
+  local windowHeight = frame and tonumber(frame:GetHeight()) or 0
+  if windowHeight < 200 then
+    windowHeight = tonumber(ns.DB:GetConfigWindowState().height) or 700
+  end
+  return windowHeight - 1 - (hasTabs and CONTENT_TOP_WITH_TABS or CONTENT_TOP_NO_TABS) - 14
+end
+
 local function GetPageDefinition(key)
   for _, definition in ipairs(ConfigWindow.pageDefinitions) do
     if definition.key == key then
@@ -67,6 +96,8 @@ local function CreatePage(host, definition)
   page.definition = definition
 
   local scroll = CreateFrame("ScrollFrame", nil, page, "UIPanelScrollFrameTemplate")
+  -- Let the template hide the bar when there is nothing to scroll.
+  scroll.scrollBarHideable = true
   scroll:SetPoint("TOPLEFT", 0, 0)
   scroll:SetPoint("BOTTOMRIGHT", -Layout.scrollBarInset, 0)
   scroll:EnableMouseWheel(true)
@@ -123,8 +154,26 @@ local function CreatePage(host, definition)
 
   function page:UpdateContentHeight()
     local body = self.activeBody
-    local bodyHeight = body and body:GetHeight() or 1
-    self.content:SetHeight(math.max(self.scroll:GetHeight() or 1, bodyHeight + 24))
+    local bodyHeight = (body and body:GetHeight() or 1) + 24
+    local scrollHeight = GetScrollHeight(self, self.sections ~= nil and #self.sections > 0)
+    local needsScroll = bodyHeight > scrollHeight + 1
+    self.content:SetHeight(math.max(scrollHeight, bodyHeight))
+    local scrollBar = self.scroll.ScrollBar
+    if scrollBar then
+      scrollBar:SetShown(needsScroll)
+    end
+    if not needsScroll then
+      self.scroll:SetVerticalScroll(0)
+    end
+  end
+
+  function page:ApplyContentWidth()
+    local width = GetContentWidth()
+    self.content:SetWidth(width)
+    for _, body in ipairs(self:GetBodies()) do
+      Widgets.SetLayoutWidth(body, width)
+    end
+    return width
   end
 
   function page:Refresh()
@@ -133,6 +182,7 @@ local function CreatePage(host, definition)
     end
     local active = self.sections and self:GetActiveSection() or nil
     self.activeBody = active and active.body or self.body
+    self:ApplyContentWidth()
     for _, body in ipairs(self:GetBodies()) do
       body:SetShown(body == self.activeBody)
     end
@@ -143,8 +193,10 @@ local function CreatePage(host, definition)
   end
 
   local function UpdateContentWidth()
-    local width = (page:GetWidth() or 0) - Layout.scrollBarInset - 6
-    content:SetWidth(math.max(400, width))
+    page:ApplyContentWidth()
+    if page.activeBody then
+      Widgets.RelayoutTree(page.activeBody)
+    end
     page:UpdateContentHeight()
   end
   page:SetScript("OnSizeChanged", UpdateContentWidth)
@@ -216,18 +268,22 @@ local function CreateSidebar(frame)
   sidebar.footerLine:SetPoint("BOTTOMLEFT", 16, 44)
   sidebar.footerLine:SetPoint("BOTTOMRIGHT", -16, 44)
 
-  sidebar.status = Widgets.CreateLabel(sidebar, "", "caption", "textMuted")
-  sidebar.status:SetPoint("BOTTOMLEFT", 18, 17)
-  sidebar.status:SetPoint("RIGHT", sidebar, "RIGHT", -70, 0)
-  if sidebar.status.SetWordWrap then
-    sidebar.status:SetWordWrap(false)
-  end
-
   sidebar.version = Widgets.CreateLabel(sidebar, "", "caption", "textSecondary")
   sidebar.version:SetPoint("BOTTOMRIGHT", -18, 17)
   sidebar.version:SetJustifyH("RIGHT")
   local version = GetAddonVersion()
   sidebar.version:SetText(version and ("v" .. version) or "")
+
+  -- Active scope + profile, on the same baseline as the version. Both
+  -- anchors are bottom anchors: the previous "RIGHT" anchor stretched the
+  -- label to the sidebar's vertical middle and pushed the text off the footer.
+  sidebar.status = Widgets.CreateLabel(sidebar, "", "caption", "textMuted")
+  sidebar.status:SetPoint("BOTTOMLEFT", 18, 17)
+  sidebar.status:SetPoint("BOTTOMRIGHT", sidebar.version, "BOTTOMLEFT", -8, 0)
+  sidebar.status:SetJustifyH("LEFT")
+  if sidebar.status.SetWordWrap then
+    sidebar.status:SetWordWrap(false)
+  end
   return sidebar
 end
 
@@ -249,12 +305,9 @@ local function CreateEditorHeader(frame)
   editor.closeButton:SetPoint("TOPRIGHT", -16, -14)
   Theme.ApplyTypography(editor.closeButton.Text, "glyph", "")
 
-  -- Lock HUD locks/unlocks every movable element together.
+  -- Lock HUD locks/unlocks every element window together.
   editor.lockToggle = Widgets.CreateToggle(editor, function(self)
-    local locked = self:GetChecked() == true
-    local profile = ns.DB:GetActiveProfile()
-    profile.mainFrame.locked = locked
-    profile.secondary.locked = locked
+    ns.DB:GetActiveProfile().hud.locked = self:GetChecked() == true
     Widgets.NotifyChanged()
   end)
   editor.lockToggle:SetPoint("RIGHT", editor.closeButton, "LEFT", -18, 0)
@@ -440,6 +493,12 @@ function ConfigWindow:ShowPage(pageKey)
   self:Refresh()
 end
 
+-- Sidebar footer: active scope and profile, e.g. "Global - Default".
+function ConfigWindow.GetStatusText()
+  local scope = ns.DB:GetActiveScope() == ns.PROFILE_SCOPE_CHARACTER and "Character" or "Global"
+  return scope .. " - " .. tostring(ns.DB:GetActiveProfileName() or "")
+end
+
 function ConfigWindow:Refresh()
   if not self.frame then
     return
@@ -447,11 +506,10 @@ function ConfigWindow:Refresh()
 
   local profile = ns.DB:GetActiveProfile()
   local editor = self.frame.editor
-  editor.lockToggle:SetChecked(profile.mainFrame.locked == true and profile.secondary.locked == true)
+  editor.lockToggle:SetChecked(profile.hud.locked == true)
   Theme.UpdateToggle(editor.lockToggle)
 
-  local scope = ns.DB:GetActiveScope() == ns.PROFILE_SCOPE_CHARACTER and "Character" or "Global"
-  self.frame.sidebar.status:SetText(scope .. "  -  " .. tostring(ns.DB:GetActiveProfileName() or ""))
+  self.frame.sidebar.status:SetText(ConfigWindow.GetStatusText())
 
   local page = self.pages and self.pages[self.activePageKey]
   if page then

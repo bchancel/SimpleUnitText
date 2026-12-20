@@ -136,6 +136,10 @@ local ns = {}
 for _, file in ipairs({
   "SimpleUnitText.lua",
   "SimpleUnitText_UITheme.lua",
+  "SimpleUnitText_Snap.lua",
+  "SimpleUnitText_Layout.lua",
+  "SimpleUnitText_Formats.lua",
+  "SimpleUnitText_Visibility.lua",
   "SimpleUnitText_DB.lua",
   "SimpleUnitText_Anchors.lua",
   "SimpleUnitText_Curves.lua",
@@ -148,6 +152,12 @@ ns.secondaryResourceEntries = {
   { key = "COMBO_POINTS", label = "Combo Points" },
 }
 ns.RefreshAddon = function() refreshCount = refreshCount + 1 end
+local addonCalls = {}
+ns.Addon = {
+  ResetPositions = function() addonCalls[#addonCalls + 1] = "reset" end,
+  DetachElement = function(_, key) addonCalls[#addonCalls + 1] = "detach:" .. key; return true end,
+  ResetElementPosition = function(_, key) addonCalls[#addonCalls + 1] = "resetElement:" .. key; return true end,
+}
 
 -- Every options module must load in TOC order.
 local toc = assert(io.open("SimpleUnitText.toc", "r"))
@@ -170,7 +180,7 @@ window:Open()
 assert(window:IsOpen(), "window opens")
 eq(window.activePageKey, "general", "default page")
 
-local expectedPages = { "general", "player", "target", "secondary", "profiles", "import_export" }
+local expectedPages = { "general", "layout", "player", "target", "secondary", "profiles", "import_export" }
 eq(#window.pageDefinitions, #expectedPages, "registered page count")
 for index, key in ipairs(expectedPages) do
   eq(window.pageDefinitions[index].key, key, "page order " .. index)
@@ -231,38 +241,133 @@ showTargetHP.control:Fire("OnClick")
 eq(profile.visibility.showTargetHP, false, "toggle writes profile")
 assert(refreshCount > 0, "toggle refreshes HUD")
 
--- Lock HUD locks both movable frames.
+-- Sidebar footer shows scope + profile next to the version.
+window:Refresh()
+eq(window.frame.sidebar.status:GetText(), "Global - Default", "footer shows scope and profile")
+assert(window.frame.sidebar.version:GetText():find("v", 1, true), "footer keeps the version")
+
+-- Grids get the window-derived content width (two columns on first open).
+local page = window.pages.general
+assert(page.content.width >= 700, "content width from window size: " .. tostring(page.content.width))
+assert(page.activeBody.items[1]._sutLayoutWidth == page.content.width, "grid receives layout width")
+
+-- Scroll bar hides when the content fits.
+page:UpdateContentHeight()
+eq(page.scroll.ScrollBar.shown, false, "scroll bar hidden when content fits")
+page.activeBody.height = 5000
+page:UpdateContentHeight()
+eq(page.scroll.ScrollBar.shown, true, "scroll bar shown when content overflows")
+page.activeBody.height = 1
+page:UpdateContentHeight()
+
+-- Fade rules write the visibility section.
+local combatAlpha = FindEntry(general, "In Combat %")
+combatAlpha.input:SetText("40")
+combatAlpha.input:Fire("OnEnterPressed")
+eq(profile.visibility.combatAlpha, 0.4, "combat alpha stored as fraction")
+
+general:SetActiveSection("style")
+local shadow = FindEntry(general, "Font Shadow")
+shadow.control:SetChecked(true)
+shadow.control:Fire("OnClick")
+eq(profile.hud.fontShadow, true, "font shadow toggle")
+local statusToggle = FindEntry(general, "Dead / Ghost / Offline")
+statusToggle.control:SetChecked(true)
+statusToggle.control:Fire("OnClick")
+eq(profile.hud.statusText, true, "status text toggle")
+
+-- Lock HUD writes the single account-wide lock.
 window.frame.editor.lockToggle:SetChecked(true)
 window.frame.editor.lockToggle:Fire("OnClick")
-eq(profile.mainFrame.locked, true, "lock main")
-eq(profile.secondary.locked, true, "lock secondary")
+eq(profile.hud.locked, true, "lock HUD")
+window.frame.editor.lockToggle:SetChecked(false)
+window.frame.editor.lockToggle:Fire("OnClick")
+eq(profile.hud.locked, false, "unlock HUD")
 
--- Range input + slider -> profile, with original clamps.
-general:SetActiveSection("layout")
-local width = FindEntry(general, "Width")
-width.input:SetText("120")
-width.input:Fire("OnEnterPressed")
-eq(profile.mainFrame.width, 280, "main width clamps to 280")
-width.slider:Fire("OnValueChanged", 640, true)
-eq(profile.mainFrame.width, 640, "slider drag writes width")
+-- Layout page edits per-element anchors.
+window:ShowPage("layout")
+local layout = window.pages.layout
+local scale = FindEntry(layout, "HUD Scale %")
+scale.input:SetText("150")
+scale.input:Fire("OnEnterPressed")
+eq(profile.hud.scale, 1.5, "hud scale stored as factor")
 
-local bg = FindEntry(general, "Background %")
+local selector = FindEntry(layout, "Edit Element")
+local function SelectElement(key)
+  for _, info in ipairs(OpenMenu(selector.control)) do
+    if info.value == key then info.func() end
+  end
+end
+SelectElement("targetPower")
+local anchorTo = FindEntry(layout, "Anchor To")
+local offered = {}
+for _, info in ipairs(OpenMenu(anchorTo.control)) do offered[info.value] = true end
+assert(offered.UIParent and offered.PlayerFrame and offered.CUSTOM, "blizzard / screen anchors offered")
+assert(offered.playerHealth and not offered.targetPower, "other elements offered, self excluded")
+
+-- Anchor choices that would close a loop are not offered.
+SelectElement("playerHealth")
+offered = {}
+for _, info in ipairs(OpenMenu(anchorTo.control)) do offered[info.value] = true end
+eq(offered.targetHealth, nil, "descendant not offered as anchor (cycle)")
+eq(offered.UIParent, true, "screen offered for root")
+
+local offsetX = FindEntry(layout, "Offset X")
+offsetX.input:SetText("42")
+offsetX.input:Fire("OnEnterPressed")
+eq(profile.elements.playerHealth.x, 42, "offset writes element anchor")
+
+local bg = FindEntry(layout, "Background %")
 bg.input:SetText("50")
 bg.input:Fire("OnEnterPressed")
-eq(profile.mainFrame.bgAlpha, 0.5, "background percent stored as alpha")
+eq(profile.elements.playerHealth.bgAlpha, 0.5, "background percent stored as alpha")
 
--- Conditional Custom Global entry.
-local custom = FindEntry(general, "Custom Global")
-local anchor = FindEntry(general, "Anchor")
+local custom = FindEntry(layout, "Custom Global")
 window:Refresh()
 eq(custom.visible, false, "custom global hidden by default")
-local chosen
-for _, info in ipairs(OpenMenu(anchor.control)) do
-  if info.value == "CUSTOM" then chosen = info end
+for _, info in ipairs(OpenMenu(anchorTo.control)) do
+  if info.value == "CUSTOM" then info.func() end
 end
-chosen.func()
-eq(profile.mainFrame.relativeTo, "CUSTOM", "dropdown writes anchor")
+eq(profile.elements.playerHealth.relativeTo, "CUSTOM", "dropdown writes anchor target")
 eq(custom.visible, true, "custom global shown for CUSTOM anchor")
+
+-- Secondary element edits the class-layer secondary section.
+SelectElement("secondary")
+local windowWidth = FindEntry(layout, "Window Width")
+eq(windowWidth.visible, true, "secondary size shown")
+windowWidth.input:SetText("20")
+windowWidth.input:Fire("OnEnterPressed")
+eq(profile.secondary.width, 90, "secondary width clamps to 90")
+
+-- Detach / reset buttons call the runtime.
+SelectElement("playerPower")
+for _, entry in ipairs(PageEntries(layout)) do
+  if entry.def.kind == "actions" then
+    for _, button in ipairs(entry.control.buttons) do button:Fire("OnClick") end
+  end
+end
+eq(addonCalls[#addonCalls - 1], "detach:playerPower", "detach called for selected element")
+eq(addonCalls[#addonCalls], "resetElement:playerPower", "reset called for selected element")
+
+-- Format presets are dropdowns fed by the preset registry.
+window:ShowPage("target")
+local target = window.pages.target
+local formats = {}
+for _, entry in ipairs(PageEntries(target)) do
+  if entry.def.label == "Text Format" then formats[#formats + 1] = entry end
+end
+eq(#formats, 2, "target health + power format dropdowns")
+local presetValues = {}
+for _, info in ipairs(OpenMenu(formats[1].control)) do presetValues[#presetValues + 1] = info.value end
+eq(#presetValues, 7, "seven health presets")
+for _, info in ipairs(OpenMenu(formats[1].control)) do
+  if info.value == "CURRENT_MAX" then info.func() end
+end
+eq(profile.elements.targetHealth.format, "CURRENT_MAX", "format preset written to element")
+local nameWidth = FindEntry(target, "Max Width")
+nameWidth.input:SetText("10")
+nameWidth.input:Fire("OnEnterPressed")
+eq(profile.elements.targetName.maxWidth, 40, "name width clamps")
 
 -- Player power override editing goes through the saved override tables.
 window:ShowPage("player")
@@ -298,6 +403,13 @@ for _, info in ipairs(OpenMenu(colorModes[1].control)) do
 end
 eq(profile.player.hpColorMode, "CURVE", "health color mode")
 
+-- Shields tab.
+player:SetActiveSection("shields")
+local healAbsorb = FindEntry(player, "Show Heal Absorbs")
+healAbsorb.control:SetChecked(true)
+healAbsorb.control:Fire("OnClick")
+eq(profile.elements.playerAbsorb.showHealAbsorb, true, "heal absorb toggle")
+
 -- Secondary tabs are disabled until the feature is enabled.
 window:ShowPage("secondary")
 local secondary = window.pages.secondary
@@ -317,6 +429,14 @@ for _, info in ipairs(OpenMenu(resource.control)) do
 end
 eq(profile.secondary.resourceMode, "COMBO_POINTS", "resource mode")
 eq(profile.secondary.maxValue, 5, "suggested max applied")
+local valueMode = FindEntry(secondary, "Value Mode")
+for _, info in ipairs(OpenMenu(valueMode.control)) do
+  if info.value == "ACTUAL" then info.func() end
+end
+eq(profile.secondary.valueMode, "ACTUAL", "actual count mode")
+secondary:SetActiveSection("general")
+window:Refresh()
+eq(FindEntry(secondary, "Display Max").visible, false, "display max hidden in actual mode")
 
 -- Profiles page actions call the DB layer.
 window:ShowPage("profiles")

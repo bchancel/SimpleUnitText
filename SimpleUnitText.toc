@@ -1,4 +1,4 @@
-## Interface: 120100, 120007
+## Interface: 120200, 120100, 120007
 ## Title: SimpleUnitText
 ## Notes: Lightweight text-only unit HUD
 ## Author: SimpleUnitText
@@ -9,10 +9,15 @@
 
 SimpleUnitText.lua
 SimpleUnitText_UITheme.lua
+SimpleUnitText_Snap.lua
+SimpleUnitText_Layout.lua
+SimpleUnitText_Formats.lua
+SimpleUnitText_Visibility.lua
 SimpleUnitText_DB.lua
 SimpleUnitText_Anchors.lua
 SimpleUnitText_Curves.lua
 SimpleUnitText_Export.lua
+SimpleUnitText_Elements.lua
 SimpleUnitText_Runtime.lua
 SimpleUnitText_Events.lua
 SimpleUnitText_ProfilesUI.lua
@@ -20,4 +25,5 @@ SimpleUnitText_UIWidgets.lua
 SimpleUnitText_OptionsColor.lua
 SimpleUnitText_Options.lua
 SimpleUnitText_OptionsPages.lua
+SimpleUnitText_OptionsLayout.lua
 SimpleUnitText_OptionsProfiles.lua
