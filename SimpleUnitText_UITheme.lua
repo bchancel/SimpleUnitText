@@ -20,6 +20,8 @@ Theme.colors = {
   surfaceRaised = { 0.082, 0.150, 0.190, 0.99 },
   surfaceHover = { 0.070, 0.190, 0.245, 1.00 },
   surfacePressed = { 0.035, 0.230, 0.340, 1.00 },
+  rowOdd = { 0.045, 0.082, 0.105, 0.92 },
+  rowEven = { 0.055, 0.105, 0.135, 0.92 },
   accentSoft = { 0.025, 0.210, 0.315, 0.96 },
   accent = { 0.035, 0.610, 0.875, 1.00 },
   accentBright = { 0.210, 0.790, 1.000, 1.00 },
@@ -30,12 +32,68 @@ Theme.colors = {
   textSecondary = { 0.725, 0.790, 0.835, 1.00 },
   textMuted = { 0.500, 0.590, 0.660, 1.00 },
   textAccent = { 0.250, 0.740, 0.950, 1.00 },
+  groupAccent = { 0.250, 0.740, 0.950, 1.00 },
   navigation = { 0.340, 0.860, 0.560, 1.00 },
   success = { 0.025, 0.360, 0.310, 1.00 },
   successBorder = { 0.070, 0.760, 0.640, 1.00 },
   danger = { 0.310, 0.055, 0.070, 0.92 },
   dangerBorder = { 0.760, 0.180, 0.200, 1.00 },
 }
+
+-- Typography and layout tokens mirror the PopAuras editor so both addons share
+-- one visual language. Only the options window uses these; HUD text keeps the
+-- fonts configured in the profile.
+Theme.primaryFont = "Fonts\\ARIALN.TTF"
+
+Theme.typography = {
+  micro = { size = 9, outline = "" },
+  caption = { size = 11, outline = "" },
+  bodySmall = { size = 12, outline = "" },
+  body = { size = 13, outline = "" },
+  controlSmall = { size = 12, outline = "" },
+  control = { size = 13, outline = "" },
+  controlEmphasis = { size = 14, outline = "" },
+  sectionTitle = { size = 17, outline = "" },
+  panelTitle = { size = 24, outline = "" },
+  windowTitle = { size = 22, outline = "" },
+  brand = { size = 14, outline = "" },
+  glyph = { size = 15, outline = "OUTLINE" },
+  mono = { size = 12, outline = "" },
+}
+
+Theme.layout = {
+  panelPadding = 28,
+  sidebarWidth = 240,
+  headerHeight = 70,
+  navButtonHeight = 36,
+  navButtonStep = 40,
+  primaryTabHeight = 34,
+  controlHeight = 26,
+  sectionHeaderHeight = 30,
+  sectionGap = 18,
+  gridHeaderHeight = 34,
+  gridRowHeight = 50,
+  gridCellHeight = 48,
+  gridCellGap = 2,
+  gridInset = 14,
+  dropdownWidth = 170,
+  inputWidth = 90,
+  sliderWidth = 130,
+  scrollBarInset = 26,
+  wheelStep = 42,
+}
+
+function Theme.ApplyTypography(fontString, role, outlineOverride)
+  if not fontString or type(fontString.SetFont) ~= "function" then
+    return
+  end
+  local definition = Theme.typography[role or "body"] or Theme.typography.body
+  local outline = outlineOverride
+  if outline == nil then
+    outline = definition.outline
+  end
+  fontString:SetFont(definition.file or Theme.primaryFont, definition.size, outline or "")
+end
 
 local buttonStyles = {
   secondary = {
@@ -71,6 +129,13 @@ local buttonStyles = {
     hover = { "surfaceHover", "borderStrong" },
     pressed = { "surfacePressed", "borderFocus" },
     text = "textMuted",
+    hoverText = "text",
+  },
+  ghostDanger = {
+    normal = { "transparent", "transparent" },
+    hover = { "danger", "dangerBorder" },
+    pressed = { "surfacePressed", "dangerBorder" },
+    text = "dangerBorder",
     hoverText = "text",
   },
   tab = {
@@ -552,8 +617,19 @@ function Theme.StyleDropdown(dropdown)
   end
   if not dropdown._sutArrow then
     dropdown._sutArrow = dropdown:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    Theme.ApplyTypography(dropdown._sutArrow, "caption")
     dropdown._sutArrow:SetPoint("RIGHT", dropdown, "RIGHT", -23, 1)
     dropdown._sutArrow:SetText("v")
+  end
+  if dropdown.Text then
+    Theme.ApplyTypography(dropdown.Text, "control")
+    dropdown.Text:ClearAllPoints()
+    dropdown.Text:SetPoint("LEFT", dropdown, "LEFT", 26, 1)
+    dropdown.Text:SetPoint("RIGHT", dropdown, "RIGHT", -38, 1)
+    dropdown.Text:SetJustifyH("LEFT")
+    if dropdown.Text.SetWordWrap then
+      dropdown.Text:SetWordWrap(false)
+    end
   end
   ApplyDropdownState(dropdown, false)
   if button and not dropdown._sutDropdownHooks then
@@ -571,16 +647,22 @@ local function StyleScrollButton(button, label)
   if not button then
     return
   end
+  HideTextureRegions(button)
+  button:SetSize(14, 14)
   button:SetNormalTexture(WHITE_TEXTURE)
   button:SetPushedTexture(WHITE_TEXTURE)
   button:SetHighlightTexture(WHITE_TEXTURE, "ADD")
+  button:GetNormalTexture():SetAlpha(1)
+  button:GetPushedTexture():SetAlpha(1)
   Theme.SetTexture(button:GetNormalTexture(), "surfaceRaised")
   Theme.SetTexture(button:GetPushedTexture(), "surfacePressed")
   local highlight = button:GetHighlightTexture()
+  highlight:SetAlpha(1)
   local accent = Theme.GetColor("accent")
   highlight:SetVertexColor(accent[1], accent[2], accent[3], 0.28)
   if not button._sutScrollLabel then
     button._sutScrollLabel = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    Theme.ApplyTypography(button._sutScrollLabel, "micro")
     button._sutScrollLabel:SetPoint("CENTER")
     button._sutScrollLabel:SetText(label)
     Theme.SetText(button._sutScrollLabel, "textAccent")
@@ -603,6 +685,18 @@ function Theme.StyleScrollFrame(scrollFrame)
   if not scrollBar then
     return
   end
+
+  scrollBar:SetWidth(14)
+  HideRegion(scrollBar.Track)
+  if not scrollBar._sutTrack then
+    scrollBar._sutTrack = scrollBar:CreateTexture(nil, "BACKGROUND")
+    scrollBar._sutTrack:SetTexture(WHITE_TEXTURE)
+    scrollBar._sutTrack:SetPoint("TOP", 0, -15)
+    scrollBar._sutTrack:SetPoint("BOTTOM", 0, 15)
+    scrollBar._sutTrack:SetWidth(4)
+  end
+  Theme.SetTexture(scrollBar._sutTrack, "control")
+
   if scrollBar.Background then
     scrollBar.Background:SetTexture(WHITE_TEXTURE)
     Theme.SetTexture(scrollBar.Background, "canvas")

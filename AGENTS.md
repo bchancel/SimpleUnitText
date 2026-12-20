@@ -20,3 +20,9 @@
 - Shared settings belong in the DB/profile layer; UI code should not invent parallel state.
 - Global vs character scope should keep using `SimpleUnitTextDB` plus `SimpleUnitTextCharDB`.
 - Export/import payloads must contain settings only, never runtime or Secret-derived values.
+
+## Options UI
+- The options window follows the PopAuras editor style (`C:\projects\PopAuras` `Util/Theme.lua`, `Options/EditorDesign.lua`); keep tokens in `SimpleUnitText_UITheme.lua`.
+- Module split: `SimpleUnitText_UIWidgets.lua` (factories, settings grid, stacks, dialogs), `SimpleUnitText_OptionsColor.lua` (color mode + curve editor), `SimpleUnitText_Options.lua` (window shell, nav, tabs), `SimpleUnitText_OptionsPages.lua` (HUD pages), `SimpleUnitText_OptionsProfiles.lua` (profiles, import/export).
+- Add settings as declarative grid entries (`kind`, `label`, `get`, `set`, optional `shown`) that read/write the profile; register new pages with `ConfigWindow:RegisterPage`.
+- Run `tests/runtime.lua` and `tests/options.lua` with a Lua 5.1 interpreter from the repository root.

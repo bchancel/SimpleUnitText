@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Redesigned the options window to match the PopAuras editor: two-column settings grids, sliders for sizes and spacing, flat swatches, confirmation for destructive profile actions.
 - Improved HUD performance by refreshing only affected displays.
 - Reduced background updates while retaining Soul Fragments support.
 - Fixed secondary resource and specialization color overrides.
