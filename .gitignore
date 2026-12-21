@@ -43,3 +43,5 @@ luac.out
 deploy.ps1
 update_and_push.ps1
 
+# Local Claude Code data
+.claude/
