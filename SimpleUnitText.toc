@@ -2,7 +2,7 @@
 ## Title: SimpleUnitText
 ## Notes: Lightweight text-only unit HUD
 ## Author: SimpleUnitText
-## Version: 12.2.0
+## Version: 12.2.1
 ## X-Curse-Project-ID: 1547350
 ## SavedVariables: SimpleUnitTextDB
 ## SavedVariablesPerCharacter: SimpleUnitTextCharDB
