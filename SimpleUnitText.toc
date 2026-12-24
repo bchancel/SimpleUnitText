@@ -19,8 +19,10 @@ SimpleUnitText_Anchors.lua
 SimpleUnitText_Curves.lua
 SimpleUnitText_Export.lua
 SimpleUnitText_Elements.lua
+SimpleUnitText_SecondaryGraphics.lua
 SimpleUnitText_Runtime.lua
 SimpleUnitText_Events.lua
+SimpleUnitText_Rebrand.lua
 SimpleUnitText_ProfilesUI.lua
 SimpleUnitText_UIWidgets.lua
 SimpleUnitText_OptionsColor.lua

@@ -253,11 +253,11 @@ local function CreateSidebar(frame)
   sidebar.brandMark:SetSize(46, 36)
   sidebar.brandMark:SetPoint("TOPLEFT", 18, -17)
   Theme.StyleSurface(sidebar.brandMark, "accentSoft", "accent")
-  sidebar.brandLetters = Widgets.CreateLabel(sidebar.brandMark, "/SUT", "brand", "accentBright")
+  sidebar.brandLetters = Widgets.CreateLabel(sidebar.brandMark, "/PUT", "brand", "accentBright")
   sidebar.brandLetters:SetPoint("CENTER", 0, 1)
   sidebar.brandLetters:SetJustifyH("CENTER")
 
-  sidebar.brandText = Widgets.CreateLabel(sidebar, "SimpleUnitText", "windowTitle", "accentBright")
+  sidebar.brandText = Widgets.CreateLabel(sidebar, ns.title, "windowTitle", "accentBright")
   sidebar.brandText:SetPoint("LEFT", sidebar.brandMark, "RIGHT", 10, 1)
 
   sidebar.accent = Theme.CreateAccentLine(sidebar, 2, "accent")
@@ -544,15 +544,15 @@ local function CreateLauncherPanel()
   end
 
   local panel = CreateFrame("Frame", "SimpleUnitTextSettingsLauncher", UIParent)
-  panel.name = "SimpleUnitText"
+  panel.name = ns.title
 
   local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
   title:SetPoint("TOPLEFT", 16, -16)
-  title:SetText("SimpleUnitText")
+  title:SetText(ns.title)
 
   local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
   sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-  sub:SetText("Open the SimpleUnitText editor.")
+  sub:SetText("Open the " .. ns.title .. " editor.")
 
   local button = Widgets.CreateButton(panel, "Open Config Window", 180, 26, function()
     ConfigWindow:Open()

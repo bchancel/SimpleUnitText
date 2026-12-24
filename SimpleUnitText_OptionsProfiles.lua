@@ -13,7 +13,7 @@ local scopeEntries = {
 }
 
 local function Report(message)
-  print("SimpleUnitText: " .. tostring(message))
+  print(ns.title .. ": " .. tostring(message))
 end
 
 local function ActiveScope()

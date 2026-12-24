@@ -5,6 +5,7 @@ local Addon = ns.Addon
 local Formats = ns.Formats
 local Layout = ns.Layout
 local ElementFrames = ns.ElementFrames
+local Graphics = ns.SecondaryGraphics
 
 local resourceEntries = {
   { key = "AUTO", label = "Auto Detect" },
@@ -155,6 +156,21 @@ local compiledState = {
 Addon.compiledState = compiledState
 
 local DEFAULT_SECONDARY_MAX_VALUE = 5
+
+-- Color sinks for the SafeSet* helpers: the secondary color goes to the
+-- number and, unless the graphics have their own fill colors, to the points.
+local secondaryColorTarget = {}
+function secondaryColorTarget:SetTextColor(r, g, b, a)
+  secondaryValue:SetTextColor(r, g, b, a)
+  local graphics = compiledState.secondaryGraphics
+  if graphics and graphics.fillColorMode == "BASE" then
+    Graphics.SetFillColor(r, g, b, a)
+  end
+end
+local graphicsColorTarget = {}
+function graphicsColorTarget:SetTextColor(r, g, b, a)
+  Graphics.SetFillColor(r, g, b, a)
+end
 
 local function ApplyTextStyle(fontString, style)
   if not fontString or type(style) ~= "table" then
@@ -944,6 +960,106 @@ local function RenderStagger()
   end
 end
 
+-- The real maximum of a point resource, or nil when it may not be read. The
+-- player's own maximum is public (SecretWhenUnitPowerMaxRestricted only covers
+-- units that are not player-controlled); this still checks before using it as
+-- an ordinary number. Runs at settings time and on UNIT_MAXPOWER only.
+local function ReadPublicPowerMax(powerType)
+  if not (powerType and UnitPowerMax) then
+    return nil
+  end
+  if C_Secrets and C_Secrets.ShouldUnitPowerMaxBeSecret and C_Secrets.ShouldUnitPowerMaxBeSecret("player", powerType) then
+    return nil
+  end
+  local value = UnitPowerMax("player", powerType, false)
+  if issecretvalue then
+    local ok, secret = pcall(issecretvalue, value)
+    if not ok or secret then
+      return nil
+    end
+  end
+  return type(value) == "number" and value > 0 and value or nil
+end
+
+local function GetGraphicsMax(resourceDefinition)
+  local max
+  if resourceDefinition.powerToken == "SOUL_FRAGMENTS" then
+    local _
+    _, max = GetSecondaryResourceValue(resourceDefinition)
+  else
+    max = ReadPublicPowerMax(Enum and Enum.PowerType and Enum.PowerType[resourceDefinition.enumKey])
+  end
+  return max or resourceDefinition.defaultMax or DEFAULT_SECONDARY_MAX_VALUE
+end
+
+-- Builds the graphics for the active resource and arranges label, number and
+-- graphics as one centered column. Text only keeps the original layout.
+local function LayoutSecondary(profile)
+  local secondary = profile.secondary
+  local resourceDefinition = compiledState.secondaryResourceDefinition
+  local layoutKey, maxValue = "TEXT", nil
+  if compiledState.showSecondary and resourceDefinition and Graphics.GetStyle(secondary.graphics) then
+    maxValue = resourceDefinition.amount and 1 or GetGraphicsMax(resourceDefinition)
+    layoutKey = resourceDefinition.powerToken .. ":" .. maxValue
+  end
+  -- Spell and form updates are frequent: only rebuild (and restart the flash)
+  -- when the resource or its maximum changed. ApplySettings clears the key.
+  if layoutKey == compiledState.secondaryLayoutKey then
+    return
+  end
+  compiledState.secondaryLayoutKey = layoutKey
+
+  local graphics = nil
+  if maxValue then
+    graphics = Graphics.Configure(secondaryFrame, secondary.graphics, {
+      max = maxValue,
+      amount = resourceDefinition.amount == true,
+    })
+  else
+    Graphics.Hide()
+  end
+  compiledState.secondaryGraphics = graphics
+  compiledState.graphicsCountCurve = graphics and graphics.fillColorMode == "COUNT"
+    and Graphics.BuildCountCurve(secondary.graphics, graphics.max) or nil
+
+  local width, height = ElementFrames.ComputeSize(profile, "secondary")
+  secondaryLabel:ClearAllPoints()
+  secondaryValue:ClearAllPoints()
+  if not graphics then
+    secondaryFrame:SetSize(width, height)
+    if secondary.showLabel then
+      secondaryLabel:SetPoint("TOP", secondaryFrame, "TOP", 0, -8)
+      secondaryValue:SetPoint("TOP", secondaryLabel, "BOTTOM", 0, -4)
+    else
+      secondaryValue:SetPoint("CENTER", secondaryFrame, "CENTER", 0, 0)
+    end
+    return
+  end
+
+  local graphicsHeight = graphics.layout.extentHeight
+  local top = graphicsHeight / 2
+  local above = 0
+  if graphics.showNumber then
+    above = above + (tonumber(secondary.valueStyle.size) or 28) + 4
+  end
+  if secondary.showLabel then
+    above = above + (tonumber(secondary.labelStyle.size) or 12) + 4
+  end
+  local offset = -above / 2
+  Graphics.SetOffset(secondaryFrame, 0, offset)
+  secondaryValue:SetPoint("BOTTOM", secondaryFrame, "CENTER", 0, offset + top + 4)
+  if graphics.showNumber then
+    secondaryLabel:SetPoint("BOTTOM", secondaryValue, "TOP", 0, 4)
+  else
+    secondaryLabel:SetPoint("BOTTOM", secondaryFrame, "CENTER", 0, offset + top + 4)
+  end
+  -- Grow the window so dragging and snapping use what is drawn.
+  secondaryFrame:SetSize(
+    math.max(width, math.ceil(graphics.layout.extentWidth) + 4),
+    math.max(height, math.ceil(graphicsHeight + above) + 4)
+  )
+end
+
 local function SetSecondaryValueText()
   local resourceDefinition = compiledState.secondaryResourceDefinition
   if not compiledState.showSecondary or not resourceDefinition then
@@ -1008,6 +1124,30 @@ local function SetSecondaryValueText()
     return
   end
   SetFormatted(secondaryValue, formatText, value)
+end
+
+local function RenderStaggerGraphics()
+  Graphics.SetAmount(UnitStagger("player"), UnitHealthMax("player"))
+end
+
+-- Hands the count to the point bars; the client works out which are filled.
+local function SetSecondaryGraphicsValue()
+  local resourceDefinition = compiledState.secondaryResourceDefinition
+  if resourceDefinition.amount then
+    if UnitStagger then
+      pcall(RenderStaggerGraphics)
+    end
+    return
+  end
+  local current = GetSecondaryResourceValue(resourceDefinition)
+  if current == nil then
+    local powerType = Enum and Enum.PowerType and Enum.PowerType[resourceDefinition.enumKey]
+    if not powerType then
+      return
+    end
+    current = UnitPower("player", powerType, false)
+  end
+  Graphics.SetValue(current)
 end
 
 --------------------------------------------------------------------------------
@@ -1186,6 +1326,41 @@ function Addon:UpdateTargetName(refreshColor)
   end
 end
 
+local function ApplySecondaryCurve(target, curve, resourceDefinition)
+  local applied = false
+  local test = compiledState.secondaryGraphics and compiledState.secondaryTest
+  if test then
+    applied = SafeSetColorFromCurveValue(target, curve, test.ratio)
+  else
+    local current = GetSecondaryResourceValue(resourceDefinition)
+    if current ~= nil then
+      applied = SafeSetColorFromCurrentMax(target, curve, compiledState.secondaryRatioCurve, current)
+    else
+      local powerType = Enum and Enum.PowerType and resourceDefinition.enumKey and Enum.PowerType[resourceDefinition.enumKey]
+      if powerType then
+        applied = SafeSetColorFromCurve(target, curve, UnitPowerPercent, "player", powerType, false, curve)
+      end
+    end
+  end
+  if not applied then
+    ns.SafeSetTextColor(target, GetSecondaryFallbackRGB(resourceDefinition))
+  end
+end
+
+-- Test counts are made up, so ordinary math is fine here.
+local function ShowSecondaryTest(graphics, test)
+  if compiledState.secondaryResourceDefinition.amount then
+    Graphics.SetAmount(test.ratio, 1)
+  else
+    Graphics.SetValue(test.ratio * graphics.max)
+  end
+  if graphics.showNumber then
+    secondaryValue:SetFormattedText("%.0f", test.ratio * graphics.max)
+  else
+    secondaryValue:SetText("")
+  end
+end
+
 function Addon:UpdateSecondary(refreshColor)
   local profile = compiledState.profile
   if not compiledState.showSecondary then
@@ -1199,31 +1374,86 @@ function Addon:UpdateSecondary(refreshColor)
     end
     return
   end
-  SetSecondaryValueText()
+  local graphics = compiledState.secondaryGraphics
+  local test = compiledState.secondaryTest
+  if graphics and test then
+    ShowSecondaryTest(graphics, test)
+  else
+    if graphics and not graphics.showNumber then
+      secondaryValue:SetText("")
+    else
+      SetSecondaryValueText()
+    end
+    if graphics then
+      SetSecondaryGraphicsValue()
+    end
+  end
+
   local resourceDefinition = compiledState.secondaryResourceDefinition
   local mode = compiledState.secondaryColorMode
   local curve = compiledState.activeSecondaryColorCurve
   if mode == "CURVE" and curve and not resourceDefinition.amount then
-    local appliedCurveColor = false
-    local current = GetSecondaryResourceValue(resourceDefinition)
-    if current ~= nil then
-      appliedCurveColor = SafeSetColorFromCurrentMax(secondaryValue, curve, compiledState.secondaryRatioCurve, current)
-    else
-      local powerType = Enum and Enum.PowerType and resourceDefinition.enumKey and Enum.PowerType[resourceDefinition.enumKey]
-      if powerType then
-        appliedCurveColor = SafeSetColorFromCurve(secondaryValue, curve, UnitPowerPercent, "player", powerType, false, curve)
-      end
-    end
-    if not appliedCurveColor then
-      ns.SafeSetTextColor(secondaryValue, GetSecondaryFallbackRGB(resourceDefinition))
-    end
+    ApplySecondaryCurve(secondaryColorTarget, curve, resourceDefinition)
   elseif refreshColor then
     if mode == "FIXED" then
-      ApplyFixedColor(secondaryValue, compiledState.secondaryFixedColor or profile.secondary.fixedColor)
+      ApplyFixedColor(secondaryColorTarget, compiledState.secondaryFixedColor or profile.secondary.fixedColor)
     else
       -- Stagger has no curve input (it is an amount); CURVE falls back here.
-      ns.SafeSetTextColor(secondaryValue, GetSecondaryFallbackRGB(resourceDefinition))
+      ns.SafeSetTextColor(secondaryColorTarget, GetSecondaryFallbackRGB(resourceDefinition))
     end
+  end
+  if graphics and graphics.fillColorMode == "COUNT" then
+    ApplySecondaryCurve(graphicsColorTarget, compiledState.graphicsCountCurve, resourceDefinition)
+  end
+end
+
+-- The maximum changed (talents, level): rebuild the points, not the profile.
+function Addon:RefreshSecondaryMax()
+  local graphics = compiledState.secondaryGraphics
+  if not graphics then
+    return
+  end
+  if GetGraphicsMax(compiledState.secondaryResourceDefinition) ~= graphics.max then
+    LayoutSecondary(compiledState.profile)
+    self:UpdateSecondary(true)
+  end
+end
+
+--------------------------------------------------------------------------------
+-- Options "Test Fill": counts up and holds at full so colors and the flash can
+-- be seen without a target. Session only; ends with the options window.
+--------------------------------------------------------------------------------
+
+local TEST_INTERVAL = 0.5
+local TEST_HOLD_TICKS = 6
+local TEST_STEPS = 5
+local testTicker, testTick
+
+local function AdvanceSecondaryTest()
+  local graphics = compiledState.secondaryGraphics
+  local steps = graphics and not graphics.layout.continuous and graphics.count or TEST_STEPS
+  testTick = (testTick + 1) % (steps + TEST_HOLD_TICKS)
+  compiledState.secondaryTest = { ratio = math.min(testTick, steps) / steps }
+  Addon:UpdateSecondary(true)
+end
+
+function Addon:IsSecondaryTestRunning()
+  return testTicker ~= nil
+end
+
+function Addon:SetSecondaryTest(enabled)
+  if testTicker then
+    testTicker:Cancel()
+    testTicker = nil
+  end
+  compiledState.secondaryTest = nil
+  if enabled then
+    testTick = 0
+    compiledState.secondaryTest = { ratio = 0 }
+    testTicker = C_Timer.NewTicker(TEST_INTERVAL, AdvanceSecondaryTest)
+  end
+  if compiledState.profile then
+    self:UpdateSecondary(true)
   end
 end
 
@@ -1306,6 +1536,10 @@ function Addon:RefreshPresentation()
     compiledState.secondaryRatioCurve = nil
   end
 
+  LayoutSecondary(profile)
+  -- Graphics always count real points, so their number does too.
+  compiledState.secondaryActual = compiledState.secondaryActual or compiledState.secondaryGraphics ~= nil
+
   compiledState.previewSecondary = compiledState.editing == true
   secondaryLabel:SetText(showSecondary and profile.secondary.showLabel and resourceDefinition.label or "")
   ns.SafeSetTextColor(secondaryLabel, 1, 1, 1, 1)
@@ -1316,6 +1550,7 @@ function Addon:RefreshPresentation()
       showSecondary = showSecondary,
       resourceDefinition = resourceDefinition,
       statusText = compiledState.statusEnabled,
+      secondaryGraphics = compiledState.secondaryGraphics ~= nil,
     })
   end
   self:UpdateDisplay()
@@ -1327,6 +1562,9 @@ function Addon:ApplySettings()
   compiledState.profile = profile
   local hud = profile.hud
   local editing = IsConfigWindowOpen() and hud.locked ~= true
+  if self:IsSecondaryTestRunning() and not IsConfigWindowOpen() then
+    self:SetSecondaryTest(false)
+  end
 
   compiledState.shadow = hud.fontShadow == true and {
     x = tonumber(hud.shadowOffsetX) or 1,
@@ -1403,14 +1641,7 @@ function Addon:ApplySettings()
 
   secondaryLabel:SetJustifyH("CENTER")
   secondaryValue:SetJustifyH("CENTER")
-  secondaryLabel:ClearAllPoints()
-  secondaryValue:ClearAllPoints()
-  if profile.secondary.showLabel then
-    secondaryLabel:SetPoint("TOP", secondaryFrame, "TOP", 0, -8)
-    secondaryValue:SetPoint("TOP", secondaryLabel, "BOTTOM", 0, -4)
-  else
-    secondaryValue:SetPoint("CENTER", secondaryFrame, "CENTER", 0, 0)
-  end
+  compiledState.secondaryLayoutKey = nil
 
   self:RefreshPresentation()
 end
@@ -1458,12 +1689,13 @@ function Addon:OpenConfig(pageKey)
 end
 
 SLASH_SIMPLEUNITTEXT1 = "/sut"
+SLASH_SIMPLEUNITTEXT2 = "/put"
 SlashCmdList.SIMPLEUNITTEXT = function(message)
   message = ns.TrimString((message or ""):lower())
 
   if message == "reset" then
     Addon:ResetPositions()
-    print("SimpleUnitText: positions reset.")
+    print(ns.title .. ": positions reset.")
     return
   end
 
@@ -1479,8 +1711,13 @@ SlashCmdList.SIMPLEUNITTEXT = function(message)
 
   if message == "features" then
     for _, line in ipairs(ns.Features.Describe()) do
-      print("SimpleUnitText: " .. line)
+      print(ns.title .. ": " .. line)
     end
+    return
+  end
+
+  if message == "rebrand" then
+    ns.Rebrand:Show() -- see the one-time popup again
     return
   end
 
@@ -1489,7 +1726,7 @@ SlashCmdList.SIMPLEUNITTEXT = function(message)
     return
   end
 
-  print("SimpleUnitText: /sut | /sut layout | /sut export | /sut reset | /sut features")
+  print(ns.title .. ": /put | /put layout | /put export | /put reset | /put features (/sut works too)")
 end
 
 function SimpleUnitText_ApplySettings()

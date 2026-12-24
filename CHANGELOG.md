@@ -1,5 +1,12 @@
 # Changelog
 
+## v12.2.1
+
+- SimpleUnitText is becoming Pop UnitText when patch 12.2.0 goes live.
+- New /put command (/sut still works)
+- Combo points, chi and other secondary resources can now be drawn as orbs, blocks, slanted bars, diamonds, a segmented bar, a number with pips, or an arc. Available on Secondary Graphics tab.
+- Imported profile strings are now read as plain data and can no longer run code
+
 ## v12.2.0
 
 - Groups can now be moved and snapped to each other

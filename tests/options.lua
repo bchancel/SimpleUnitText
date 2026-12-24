@@ -152,9 +152,12 @@ ns.secondaryResourceEntries = {
   { key = "AUTO", label = "Automatic" },
   { key = "COMBO_POINTS", label = "Combo Points" },
 }
+assert(loadfile("SimpleUnitText_SecondaryGraphics.lua"))("SimpleUnitText", ns)
 ns.RefreshAddon = function() refreshCount = refreshCount + 1 end
 local addonCalls = {}
 ns.Addon = {
+  IsSecondaryTestRunning = function(self) return self.testing == true end,
+  SetSecondaryTest = function(self, enabled) self.testing = enabled end,
   ResetPositions = function() addonCalls[#addonCalls + 1] = "reset" end,
   DetachElement = function(_, key) addonCalls[#addonCalls + 1] = "detach:" .. key; return true end,
   ResetElementPosition = function(_, key) addonCalls[#addonCalls + 1] = "resetElement:" .. key; return true end,
@@ -423,6 +426,31 @@ eq(profile.secondary.enabled, true, "secondary enabled")
 eq(profile.visibility.showSecondary, true, "secondary visible")
 secondary:SetActiveSection("color")
 eq(secondary.activeSectionKey, "color", "color tab available once enabled")
+
+-- Graphics tab: controls follow the chosen style and options.
+secondary:SetActiveSection("graphics")
+eq(secondary.activeSectionKey, "graphics", "graphics tab available once enabled")
+local graphicsSettings = profile.secondary.graphics
+local function SetGraphics(key, value) graphicsSettings[key] = value; window:Refresh() end
+local style = FindEntry(secondary, "Style")
+local styleMenu = OpenMenu(style.control)
+eq(#styleMenu, 8, "text and seven graphic styles")
+styleMenu[8].func(styleMenu[8])
+eq(graphicsSettings.style, "ARC", "style saved in the class layer")
+eq(FindEntry(secondary, "Arc Radius").visible, true, "arc radius shown for the arc")
+eq(FindEntry(secondary, "Width %").visible, false, "orbs keep their shape")
+SetGraphics("style", "BLOCKS")
+eq(FindEntry(secondary, "Arc Radius").visible, false, "arc radius hidden otherwise")
+eq(FindEntry(secondary, "Width %").visible, true, "blocks can stretch")
+eq(FindEntry(secondary, "First Point").visible, false, "fill colors hidden while off")
+SetGraphics("fillColorMode", "STEP")
+eq(FindEntry(secondary, "First Point").visible, true, "fill colors shown when used")
+eq(FindEntry(secondary, "Flash Color").visible, false, "flash color hidden while off")
+SetGraphics("flashFull", true)
+eq(FindEntry(secondary, "Flash Color").visible, true, "flash color shown when used")
+FindEntry(secondary, "Preview").control:Fire("OnClick")
+eq(ns.Addon.testing, true, "test fill starts")
+eq(FindEntry(secondary, "Preview").control.Text.text, "Stop Test", "button offers to stop")
 
 local resource = FindEntry(secondary, "Resource Display")
 for _, info in ipairs(OpenMenu(resource.control)) do

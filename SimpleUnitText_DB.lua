@@ -61,6 +61,31 @@ local defaultManaCurvePoints = {
   { value = 100, color = ns.MakeColor(0.86, 0.96, 1.00, 1) },
 }
 
+-- style TEXT keeps the plain number; the other styles draw one shape per
+-- point. Colors as it fills: fillColorMode BASE uses the Color tab, COUNT
+-- changes every point with the count, STEP gives each point its own color.
+local function NewSecondaryGraphics()
+  return {
+    style = "TEXT",
+    size = 24,
+    width = 100, -- percent, stretchable styles only
+    spacing = 5,
+    arcRadius = 130,
+    rotation = 0, -- clockwise: 0, 90, 180 or 270
+    showNumber = false,
+    emptyColor = ns.MakeColor(0.12, 0.13, 0.15, 0.8),
+    fillColorMode = "BASE",
+    lowColor = ns.MakeColor(0.25, 0.85, 0.45, 1),
+    midColor = ns.MakeColor(1.00, 0.82, 0.20, 1),
+    highColor = ns.MakeColor(1.00, 0.30, 0.20, 1),
+    recolorFull = false,
+    fullColor = ns.MakeColor(1.00, 0.60, 0.24, 1),
+    flashFull = false,
+    flashColor = ns.MakeColor(1, 1, 1, 1),
+    flashSpeed = 0.5, -- seconds per pulse
+  }
+end
+
 function DB:NewPlayerPowerOverrideConfig()
   return {
     enabled = false,
@@ -142,6 +167,8 @@ function DB:NewDefaultProfile()
       colorCurve = NewCurveDefinition(defaultHealthCurvePoints, "Linear"),
       colorOverrides = {},
       colorSpecOverrides = {},
+      -- Orbs, blocks, ... (SimpleUnitText_SecondaryGraphics.lua).
+      graphics = NewSecondaryGraphics(),
       labelStyle = NewTextStyle(12, nil, "OUTLINE"),
       valueStyle = NewTextStyle(28, nil, "OUTLINE"),
     },

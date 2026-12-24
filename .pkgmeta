@@ -13,3 +13,4 @@ ignore:
   - update_and_push.ps1
   - MIDNIGHT_12_1_REVIEW.md
   - tests
+  - tools

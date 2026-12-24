@@ -191,6 +191,111 @@ local function Base64Decode(text)
   return table.concat(bytes)
 end
 
+-- Reads what SerializeValue writes and nothing else. Export strings are shared
+-- between players, so they are parsed as data and never run as Lua code.
+local MAX_PARSE_DEPTH = 32
+local LITERALS = { ["true"] = true, ["false"] = false }
+
+local function ParseString(text, position)
+  local fragments = {}
+  local index = position + 1
+  while true do
+    local stop = text:find('["\\]', index)
+    if not stop then
+      error("unfinished string")
+    end
+    fragments[#fragments + 1] = text:sub(index, stop - 1)
+    if text:sub(stop, stop) == '"' then
+      return table.concat(fragments), stop + 1
+    end
+    -- string.format("%q") escapes: \" \\ \<newline> \r \n and \ddd.
+    local digits = text:match("^%d%d?%d?", stop + 1)
+    if digits then
+      local byte = tonumber(digits)
+      if byte > 255 then
+        error("invalid escape")
+      end
+      fragments[#fragments + 1] = string.char(byte)
+      index = stop + 1 + #digits
+    else
+      local escaped = text:sub(stop + 1, stop + 1)
+      fragments[#fragments + 1] = escaped == "r" and "\r" or escaped == "n" and "\n" or escaped
+      index = stop + 2
+    end
+  end
+end
+
+local function SkipSpace(text, position)
+  return text:find("%S", position) or #text + 1
+end
+
+local function Expect(text, position, character)
+  position = SkipSpace(text, position)
+  if text:sub(position, position) ~= character then
+    error("expected " .. character)
+  end
+  return position + 1
+end
+
+local function ParseValue(text, position, depth)
+  if depth > MAX_PARSE_DEPTH then
+    error("nested too deeply")
+  end
+  position = SkipSpace(text, position)
+  local first = text:sub(position, position)
+  if first == '"' then
+    return ParseString(text, position)
+  elseif first == "{" then
+    local result = {}
+    position = SkipSpace(text, position + 1)
+    while text:sub(position, position) ~= "}" do
+      local key, value
+      key, position = ParseValue(text, Expect(text, position, "["), depth + 1)
+      position = Expect(text, position, "]")
+      value, position = ParseValue(text, Expect(text, position, "="), depth + 1)
+      if key == nil then
+        error("missing key")
+      end
+      result[key] = value
+      position = SkipSpace(text, position)
+      if text:sub(position, position) == "," then
+        position = SkipSpace(text, position + 1)
+      elseif text:sub(position, position) ~= "}" then
+        error("expected ,")
+      end
+    end
+    return result, position + 1
+  end
+
+  local word = text:match("^%a+", position)
+  if word == "nil" then
+    return nil, position + 3
+  elseif word and LITERALS[word] ~= nil then
+    return LITERALS[word], position + #word
+  end
+  local digits = text:match("^%-?[%d%.]+[eE]?[%+%-]?%d*", position)
+  local number = digits and tonumber(digits)
+  if not number then
+    error("unexpected value")
+  end
+  return number, position + #digits
+end
+
+local function ParsePayload(text)
+  local ok, payload = pcall(function()
+    local start = text:match("^%s*return%s+()")
+    if not start then
+      error("missing payload")
+    end
+    local value, position = ParseValue(text, start, 1)
+    if SkipSpace(text, position) <= #text then
+      error("trailing data")
+    end
+    return value
+  end)
+  return ok and payload or nil
+end
+
 function Export:BuildPayload(scope, profileName)
   local profileCopy = ns.DB:GetProfileCopy(scope, profileName)
   local defaults = ns.DB:NewDefaultProfile()
@@ -222,7 +327,7 @@ function Export:Decode(text)
     return nil, "Paste an export string first."
   end
   if text:sub(1, #self.PREFIX) ~= self.PREFIX then
-    return nil, "That does not look like a SimpleUnitText export."
+    return nil, "That does not look like a " .. ns.title .. " export."
   end
 
   local decoded = Base64Decode(text:sub(#self.PREFIX + 1))
@@ -230,15 +335,9 @@ function Export:Decode(text)
     return nil, "Failed to decode export data."
   end
 
-  local loader = loadstring or load
-  local chunk, err = loader(decoded)
-  if not chunk then
-    return nil, err or "Invalid export payload."
-  end
-
-  local ok, payload = pcall(chunk)
-  if not ok or type(payload) ~= "table" then
-    return nil, "Export payload did not evaluate to a table."
+  local payload = ParsePayload(decoded)
+  if type(payload) ~= "table" then
+    return nil, "Invalid export payload."
   end
 
   if payload.version ~= 1 or type(payload.profile) ~= "table" then

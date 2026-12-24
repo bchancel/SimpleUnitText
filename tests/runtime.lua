@@ -163,7 +163,7 @@ local ns = {}
 for _, file in ipairs({
   "SimpleUnitText.lua", "SimpleUnitText_Features.lua", "SimpleUnitText_Snap.lua", "SimpleUnitText_Layout.lua", "SimpleUnitText_Formats.lua",
   "SimpleUnitText_Visibility.lua", "SimpleUnitText_DB.lua", "SimpleUnitText_Anchors.lua", "SimpleUnitText_Curves.lua",
-  "SimpleUnitText_Elements.lua", "SimpleUnitText_Runtime.lua", "SimpleUnitText_Events.lua",
+  "SimpleUnitText_Elements.lua", "SimpleUnitText_SecondaryGraphics.lua", "SimpleUnitText_Runtime.lua", "SimpleUnitText_Events.lua",
 }) do
   if file == "SimpleUnitText_Elements.lua" then
     ns.ui.ConfigWindow = { IsOpen = function() return state.configOpen end }
@@ -619,5 +619,177 @@ eq(profile.elements.targetHealth.relativeTo, "UIParent", "detached onto the scre
 eq(profile.elements.targetHealth.x, 1300 - 960, "detach keeps the screen position (x)")
 eq(Elements.Detach("targetHealth"), false, "detaching a root is a no-op")
 ns.Addon:ResetPositions()
+
+-- Graphics: every point is a bar over (i - 1)..i fed the same raw count.
+local G = ns.SecondaryGraphics
+function methods:SetMinMaxValues(low, high) self.low, self.high = low, high end
+function methods:SetValue(value) self.value = value; count("bar") end
+function methods:SetStatusBarColor(r, g, b, a) self.barColor = { r, g, b, a } end
+function methods:SetStatusBarTexture(path) self.barTexture = path end
+function methods:CreateAnimationGroup()
+  local group = widget()
+  function group:Play() self.playing = true end
+  function group:Stop() self.playing = false end
+  function group:CreateAnimation() return widget() end
+  state.flashGroup = group
+  return group
+end
+local points, pointMax = 3, 5
+function UnitPower(unit, powerType) count("power:" .. unit .. ":" .. powerType); return points end
+function UnitPowerMax() return pointMax end
+local function bars(field)
+  local found = {}
+  for _, frame in ipairs(frames) do
+    local bar = rawget(frame, field)
+    if bar and frame.shown then found[#found + 1] = bar end
+  end
+  return found
+end
+local function filled(field)
+  local total = 0
+  for _, bar in ipairs(bars(field)) do
+    if bar.value and bar.shown and bar.value > bar.low then total = total + 1 end
+  end
+  return total
+end
+
+state.class, state.spec, state.token = "ROGUE", 259, "ENERGY"
+profile = ns.DB:GetActiveProfile()
+ns.RefreshAddon()
+profile = ns.DB:GetActiveProfile()
+profile.visibility.showSecondary, profile.secondary.enabled = true, true
+profile.secondary.resourceMode, profile.secondary.colorMode = "AUTO", "POWER"
+profile.secondary.colorOverrides, profile.secondary.colorSpecOverrides = {}, {}
+local art = profile.secondary.graphics
+eq(art.style, "TEXT", "text stays the default style")
+ns.RefreshAddon()
+eq(#bars("fill"), 0, "text style draws no points")
+eq(secondary.text, "3", "text style shows the number")
+
+for _, entry in ipairs(G.STYLE_ENTRIES) do
+  if entry.key ~= "TEXT" then
+    art.style = entry.key
+    ns.RefreshAddon()
+    eq(#bars("fill"), 5, entry.key .. " draws one shape per point")
+    eq(filled("fill"), 3, entry.key .. " fills the current count")
+    eq(secondary.text, entry.key == "PIPS" and "3" or "", entry.key .. " number")
+  end
+end
+art.style = "ORBS"
+ns.RefreshAddon()
+eq(bars("fill")[1].barColor[2], 0.4, "points use the power color")
+eq(state.flashGroup.playing, false, "no flash unless enabled")
+
+resetCounts(); points = 5
+emit("UNIT_POWER_UPDATE", "player", "COMBO_POINTS"); step()
+eq(filled("fill"), 5, "points follow power events")
+eq(counts["power:player:4"], 1, "one read feeds every point")
+eq(counts.anchor, nil, "point changes do not move anything")
+
+art.flashFull, art.recolorFull = true, true
+ns.RefreshAddon()
+eq(state.flashGroup.playing, true, "flash animates when enabled")
+eq(filled("flash"), 5, "flash shows at full")
+eq(filled("full"), 5, "full color shows at full")
+points = 4
+emit("UNIT_POWER_UPDATE", "player", "COMBO_POINTS"); step()
+eq(filled("flash"), 0, "flash hidden below full")
+eq(filled("full"), 0, "full color hidden below full")
+
+pointMax, points = 7, 7
+emit("UNIT_MAXPOWER", "player", "COMBO_POINTS"); step()
+eq(#bars("fill"), 7, "a higher maximum adds points")
+eq(filled("full"), 7, "full follows the new maximum")
+pointMax = 5
+emit("UNIT_MAXPOWER", "player", "COMBO_POINTS"); step()
+eq(#bars("fill"), 5, "a lower maximum removes points")
+
+-- A maximum the client reports as Secret is never used as a number.
+C_Secrets = { ShouldUnitPowerMaxBeSecret = function() return true end }
+pointMax = 9
+ns.RefreshAddon()
+eq(#bars("fill"), 5, "secret maximum falls back to the default")
+C_Secrets, pointMax = nil, 5
+
+art.fillColorMode = "STEP"
+ns.RefreshAddon()
+eq(bars("fill")[1].barColor[1], art.lowColor.r, "first point has the first color")
+eq(bars("fill")[3].barColor[1], art.midColor.r, "middle point has the halfway color")
+eq(bars("fill")[5].barColor[1], art.highColor.r, "last point has the last color")
+art.fillColorMode = "COUNT"
+ns.RefreshAddon()
+eq(bars("fill")[1].barColor[1], bars("fill")[5].barColor[1], "count colors change all points together")
+eq(bars("fill")[1].barColor[1], art.midColor.r, "count color comes from the percent curve")
+eq(secondary.color[2], 0.4, "count colors leave the number alone")
+
+-- Test Fill needs no resource and ends with the options window.
+state.configOpen = true
+ns.Addon:SetSecondaryTest(true)
+eq(filled("fill"), 0, "test starts empty")
+for i = 1, 5 do tickers[#tickers].callback() end
+eq(filled("flash"), 5, "test reaches full")
+state.configOpen = false
+ns.RefreshAddon()
+eq(ns.Addon:IsSecondaryTestRunning(), false, "test ends with the options window")
+eq(tickers[#tickers].cancelled, true, "test ticker cancelled")
+
+-- Large counts and amounts are one continuous bar.
+state.class, state.spec = "DEMONHUNTER", 1480
+emit("PLAYER_SPECIALIZATION_CHANGED", "player")
+profile = ns.DB:GetActiveProfile()
+state.fragments = 20
+profile.secondary.graphics.style = "ORBS"
+profile.secondary.enabled, profile.secondary.resourceMode = true, "AUTO"
+ns.RefreshAddon()
+eq(#bars("fill"), 1, "50 fragments use one bar")
+eq(bars("fill")[1].high, 50, "fragment bar range")
+eq(bars("fill")[1].value, 20, "fragment bar value")
+state.class, state.spec, state.stagger = "MONK", 268, 500000
+profile.secondary.graphics.flashFull = true
+emit("PLAYER_SPECIALIZATION_CHANGED", "player")
+eq(bars("fill")[1].high, state.healthMax, "stagger is measured against health")
+eq(bars("fill")[1].value, 500000, "stagger bar value")
+eq(state.flashGroup.playing, false, "stagger has no full state")
+
+-- Layout math: centered, arc bends around the player.
+local line = G.ComputeLayout({ style = "BLOCKS", size = 24, spacing = 5 }, 5)
+eq(line.points[3].x, 0, "row is centered")
+eq(line.points[1].x, -line.points[5].x, "row is symmetric")
+local arc = G.ComputeLayout({ style = "ARC", size = 24, spacing = 5, arcRadius = 130 }, 5)
+assert(arc.points[1].y > arc.points[3].y, "arc ends sit higher than its middle")
+local function turned(style, rotation)
+  return G.ComputeLayout({ style = style, size = 24, spacing = 5, rotation = rotation }, 5)
+end
+local down, back, up = turned("BLOCKS", 90), turned("BLOCKS", 180), turned("BLOCKS", 270)
+assert(down.points[1].y > down.points[5].y, "90 fills top to bottom")
+assert(back.points[1].x > back.points[5].x, "180 fills right to left")
+assert(up.points[1].y < up.points[5].y, "270 fills bottom to top")
+eq(down.width, line.height, "turned blocks swap width and height")
+eq(down.extentHeight, line.extentWidth, "turned rows swap their extent")
+assert(turned("ARC", 90).points[3].x < turned("ARC", 90).points[1].x, "90 arc curves around the left side")
+eq(turned("ORBS", "junk").points[1].y, 0, "unknown rotation is ignored")
+-- Every texture the renderer can ask for ships with the addon.
+state.class, state.spec, state.token = "ROGUE", 259, "ENERGY"
+profile = ns.DB:GetActiveProfile()
+emit("PLAYER_SPECIALIZATION_CHANGED", "player")
+ns.DB:InvalidateActiveProfile(); ns.RefreshAddon()
+profile = ns.DB:GetActiveProfile()
+for _, entry in ipairs(G.STYLE_ENTRIES) do
+  for _, rotation in ipairs({ 0, 90, 180, 270 }) do
+    if entry.key ~= "TEXT" then
+      local graphics = profile.secondary.graphics
+      graphics.style, graphics.rotation, graphics.flashFull = entry.key, rotation, true
+      ns.RefreshAddon()
+      eq(#bars("fill"), 5, entry.key .. " rotated " .. rotation)
+      for _, field in ipairs({ "fill", "flash" }) do
+        local name = bars(field)[1].barTexture:match("Media\\(.+)$")
+        assert(io.open("Media/" .. name, "rb"), "missing texture " .. name):close()
+        local art = io.open("Media/" .. name:gsub("Fill", "Frame"), "rb")
+        assert(art or name:find("Block"), "missing frame for " .. name)
+        if art then art:close() end
+      end
+    end
+  end
+end
 
 print("PASS: runtime routing, idle work, burst coalescing, presentation, profiles/imports, overrides, and resource fallback")

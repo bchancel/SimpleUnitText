@@ -735,6 +735,106 @@ ConfigWindow:RegisterPage({
       displayGrid.hint:SetJustifyV("TOP")
     end
 
+    -- Graphics tab ---------------------------------------------------------
+    local function Art()
+      return Secondary().graphics
+    end
+    local function StyleIs(...)
+      for index = 1, select("#", ...) do
+        if Art().style == select(index, ...) then
+          return true
+        end
+      end
+      return false
+    end
+    local function HasGraphics()
+      return IsSecondaryEnabled() and ns.SecondaryGraphics.GetStyle(Art()) ~= nil
+    end
+    local function ArtNumber(label, key, min, max, step, shown)
+      return {
+        kind = "range", label = label, min = min, max = max, step = step, shown = shown,
+        get = function() return Art()[key] end,
+        set = function(text) Art()[key] = ns.Clamp(NumberOr(text, Art()[key]), min, max) end,
+      }
+    end
+    local function ArtColor(label, key, shown)
+      return {
+        kind = "color", label = label, shown = shown,
+        get = function() return Art()[key] end,
+        set = function(color) Art()[key] = color end,
+      }
+    end
+    local function ArtToggle(label, key, shown)
+      return {
+        kind = "toggle", label = label, shown = shown,
+        get = function() return Art()[key] end,
+        set = function(checked) Art()[key] = checked end,
+      }
+    end
+    local function HasFillColors() return Art().fillColorMode ~= "BASE" end
+
+    local styleGrid = Widgets.CreateSettingsGrid(content, "Style", {
+      {
+        kind = "dropdown",
+        label = "Style",
+        width = 190,
+        entries = ns.SecondaryGraphics.STYLE_ENTRIES,
+        get = function() return Art().style end,
+        set = function(value) Art().style = value end,
+      },
+      {
+        kind = "button",
+        label = "Preview",
+        shown = HasGraphics,
+        text = function() return ns.Addon:IsSecondaryTestRunning() and "Stop Test" or "Test Fill" end,
+        onClick = function()
+          ns.Addon:SetSecondaryTest(not ns.Addon:IsSecondaryTestRunning())
+          page:Refresh()
+        end,
+      },
+    }, {
+      hint = function()
+        return HasGraphics() and "Test Fill counts up and holds at full until you stop it or close this window."
+          or "Choose a style to draw a shape for each point instead of a number."
+      end,
+    })
+    local shapeGrid = Widgets.CreateSettingsGrid(content, "Shape", {
+      ArtNumber("Size", "size", 8, 80, 1),
+      ArtNumber("Spacing", "spacing", 0, 40, 1, function() return not StyleIs("BAR") end),
+      ArtNumber("Width %", "width", 30, 300, 5, function() return StyleIs("BLOCKS", "SLANTED", "BAR", "PIPS") end),
+      ArtNumber("Arc Radius", "arcRadius", 40, 400, 5, function() return StyleIs("ARC") end),
+      {
+        kind = "dropdown",
+        label = "Rotation",
+        width = 170,
+        entries = ns.SecondaryGraphics.ROTATION_ENTRIES,
+        get = function() return Art().rotation end,
+        set = function(value) Art().rotation = value end,
+      },
+      ArtToggle("Show Number", "showNumber", function() return not StyleIs("PIPS") end),
+      ArtColor("Empty Color", "emptyColor"),
+    }, { shown = HasGraphics })
+    local fillGrid = Widgets.CreateSettingsGrid(content, "Color As It Fills", {
+      {
+        kind = "dropdown",
+        label = "Change Color",
+        width = 190,
+        entries = ns.SecondaryGraphics.FILL_COLOR_ENTRIES,
+        get = function() return Art().fillColorMode end,
+        set = function(value) Art().fillColorMode = value end,
+      },
+      ArtColor("First Point", "lowColor", HasFillColors),
+      ArtColor("Halfway", "midColor", HasFillColors),
+      ArtColor("Last Point", "highColor", HasFillColors),
+    }, { shown = HasGraphics })
+    local fullGrid = Widgets.CreateSettingsGrid(content, "When Full", {
+      ArtToggle("Flash When Full", "flashFull"),
+      ArtColor("Flash Color", "flashColor", function() return Art().flashFull == true end),
+      ArtNumber("Pulse Seconds", "flashSpeed", 0.1, 2, 0.05, function() return Art().flashFull == true end),
+      ArtToggle("Recolor When Full", "recolorFull"),
+      ArtColor("Full Color", "fullColor", function() return Art().recolorFull == true end),
+    }, { shown = HasGraphics })
+
     -- Color tab ------------------------------------------------------------
     local colorBody = Widgets.CreateStack(content, {
       CreateOverrideSelectorGrid(content, "Edit Type", "Resource", state, secondaryColorConfigEntries, access, "Base settings for all secondary resources."),
@@ -754,6 +854,7 @@ ConfigWindow:RegisterPage({
 
     page.sections = {
       { key = "general", label = "General", body = Widgets.CreateStack(content, { enableGrid, displayGrid }) },
+      { key = "graphics", label = "Graphics", enabled = IsSecondaryEnabled, body = Widgets.CreateStack(content, { styleGrid, shapeGrid, fillGrid, fullGrid }) },
       { key = "color", label = "Color", enabled = IsSecondaryEnabled, body = colorBody },
       { key = "text", label = "Text", enabled = IsSecondaryEnabled, body = Widgets.CreateStack(content, { labelGrid, valueGrid }) },
     }

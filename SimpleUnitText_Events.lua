@@ -15,6 +15,7 @@ local playerPowerToken
 local secondaryTicker
 local visibilityRules = false
 local statusText = false
+local secondaryGraphics = false
 
 local function Flush()
   frame:SetScript("OnUpdate", nil)
@@ -75,7 +76,7 @@ local function RegisterGlobal(event, enabled)
   end
 end
 
--- options: { showSecondary, resourceDefinition, statusText }
+-- options: { showSecondary, resourceDefinition, statusText, secondaryGraphics }
 function Events:Configure(profile, options)
   options = options or {}
   visibility = profile.visibility
@@ -90,6 +91,7 @@ function Events:Configure(profile, options)
   local resourceDefinition = options.resourceDefinition
   secondaryToken = resourceDefinition and resourceDefinition.powerToken
   statusText = options.statusText == true
+  secondaryGraphics = options.secondaryGraphics == true
   visibilityRules = ns.Visibility.HasRules(visibility)
   local _
   _, playerPowerToken = UnitPowerType("player")
@@ -220,6 +222,9 @@ frame:SetScript("OnEvent", function(_, event, unit, powerToken)
       end
       if not powerToken or powerToken == secondaryToken or secondaryToken == "SOUL_FRAGMENTS" then
         QueueSecondary()
+        if event == "UNIT_MAXPOWER" and showSecondary and secondaryGraphics then
+          Queue("RefreshSecondaryMax")
+        end
       end
     elseif unit == "target" then
       if show.targetPower then Queue("UpdateTargetPower") end

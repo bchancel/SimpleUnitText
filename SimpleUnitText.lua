@@ -6,6 +6,13 @@ ns = _G.SimpleUnitText
 ns.name = addonName or "SimpleUnitText"
 ns.ui = ns.ui or {}
 
+-- Rebrand: players see "Pop UnitText" (official with patch 12.2.0, see
+-- SimpleUnitText_Rebrand.lua). Everything code relies on stays SimpleUnitText:
+-- the folder, SavedVariables, global frame names, SUT1 export strings and the
+-- CurseForge project.
+ns.OLD_TITLE, ns.NEW_TITLE = "SimpleUnitText", "Pop UnitText"
+ns.title = ns.NEW_TITLE
+
 local function DeepCopy(value, seen)
   if type(value) ~= "table" then
     return value
