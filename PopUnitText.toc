@@ -3,7 +3,7 @@
 ## Group: PopUnitText
 ## Notes: Lightweight text-only unit HUD
 ## Author: PopUnitText
-## Version: 12.2.1
+## Version: 12.2.2
 ## X-Curse-Project-ID: 1547350
 ## SavedVariables: PopUnitTextDB
 ## SavedVariablesPerCharacter: PopUnitTextCharDB
