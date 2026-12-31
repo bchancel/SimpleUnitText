@@ -1,0 +1,34 @@
+## Interface: 120200, 120107, 120100, 120007
+## Title: PopUnitText (Formerly SimpleUnitText)
+## Group: PopUnitText
+## Notes: Lightweight text-only unit HUD
+## Author: PopUnitText
+## Version: 12.2.1
+## X-Curse-Project-ID: 1547350
+## SavedVariables: PopUnitTextDB
+## SavedVariablesPerCharacter: PopUnitTextCharDB
+
+PopUnitText.lua
+PopUnitText_Features.lua
+PopUnitText_UITheme.lua
+PopUnitText_Snap.lua
+PopUnitText_Layout.lua
+PopUnitText_Formats.lua
+PopUnitText_Visibility.lua
+PopUnitText_DB.lua
+PopUnitText_Migration.lua
+PopUnitText_Anchors.lua
+PopUnitText_Curves.lua
+PopUnitText_Export.lua
+PopUnitText_Elements.lua
+PopUnitText_SecondaryGraphics.lua
+PopUnitText_Runtime.lua
+PopUnitText_Events.lua
+PopUnitText_Rebrand.lua
+PopUnitText_ProfilesUI.lua
+PopUnitText_UIWidgets.lua
+PopUnitText_OptionsColor.lua
+PopUnitText_Options.lua
+PopUnitText_OptionsPages.lua
+PopUnitText_OptionsLayout.lua
+PopUnitText_OptionsProfiles.lua

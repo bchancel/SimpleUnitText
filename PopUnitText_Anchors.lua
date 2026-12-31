@@ -16,7 +16,7 @@ local pointEntries = {
 }
 
 -- Frame anchor targets outside the HUD. HUD elements anchor to each other by
--- element key (see SimpleUnitText_Layout.lua); the old single "Main HUD"
+-- element key (see PopUnitText_Layout.lua); the old single "Main HUD"
 -- frame no longer exists and is converted by the v4 migration.
 local targets = {
   { key = "UIParent", label = "Screen" },

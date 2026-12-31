@@ -1,16 +1,16 @@
 local addonName, ns = ...
 
-_G.SimpleUnitText = _G.SimpleUnitText or ns
-ns = _G.SimpleUnitText
+_G.PopUnitText = _G.PopUnitText or ns
+ns = _G.PopUnitText
 
-ns.name = addonName or "SimpleUnitText"
+ns.name = addonName or "PopUnitText"
 ns.ui = ns.ui or {}
 
--- Rebrand: players see "Pop UnitText" (official with patch 12.2.0, see
--- SimpleUnitText_Rebrand.lua). Everything code relies on stays SimpleUnitText:
--- the folder, SavedVariables, global frame names, SUT1 export strings and the
+-- Rebrand: SimpleUnitText is now PopUnitText, including the folder and saved data
+-- (old data: PopUnitText_Migration.lua). Global frame names stay SimpleUnitText
+-- because saved anchors refer to them, and so do SUT1 export strings and the
 -- CurseForge project.
-ns.OLD_TITLE, ns.NEW_TITLE = "SimpleUnitText", "Pop UnitText"
+ns.OLD_TITLE, ns.NEW_TITLE = "SimpleUnitText", "PopUnitText"
 ns.title = ns.NEW_TITLE
 
 local function DeepCopy(value, seen)

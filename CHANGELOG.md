@@ -1,5 +1,11 @@
 # Changelog
 
+## v12.2.2
+
+- SimpleUnitText is now officially PopUnitText. Your settings carry over the first time you log in on each character.
+- You'll see a small SimpleUnitText folder next to PopUnitText. It's only there to bring your settings over; please leave it in place.
+- /put opens the settings, and /sut still works.
+
 ## v12.2.1
 
 - SimpleUnitText is becoming Pop UnitText when patch 12.2.0 goes live.

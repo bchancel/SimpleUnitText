@@ -7,8 +7,8 @@ local function eq(actual, expected, message)
 end
 
 local ns = {}
-for _, file in ipairs({ "SimpleUnitText_Features.lua", "SimpleUnitText_Snap.lua", "SimpleUnitText_Layout.lua", "SimpleUnitText_Formats.lua", "SimpleUnitText_Visibility.lua" }) do
-  assert(loadfile(file))("SimpleUnitText", ns)
+for _, file in ipairs({ "PopUnitText_Features.lua", "PopUnitText_Snap.lua", "PopUnitText_Layout.lua", "PopUnitText_Formats.lua", "PopUnitText_Visibility.lua" }) do
+  assert(loadfile(file))("PopUnitText", ns)
 end
 local Snap, Layout, Formats, Visibility = ns.Snap, ns.Layout, ns.Formats, ns.Visibility
 

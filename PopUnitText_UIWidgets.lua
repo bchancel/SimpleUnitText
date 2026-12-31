@@ -669,7 +669,7 @@ function Widgets.CreateSettingsGrid(parent, title, definitions, options)
   function grid:AddEntry(def)
     local builder = builders[def.kind]
     if not builder then
-      error("SimpleUnitText: unknown settings entry kind " .. tostring(def.kind))
+      error("PopUnitText: unknown settings entry kind " .. tostring(def.kind))
     end
     local entry = { def = def, grid = self }
     entry.cell = self:CreateTexture(nil, "BACKGROUND", nil, -2)

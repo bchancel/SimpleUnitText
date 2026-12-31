@@ -8,55 +8,59 @@ STANDARD_TEXT_FONT = "font"
 time = function() return 1 end
 function UnitClass() return "Class", "ROGUE", 4 end
 StaticPopupDialogs = {}
-local build, combat, shown, handler, events, timers
-function GetBuildInfo() return "", "", "", build end
+local combat, shown, frames, timers
 function InCombatLockdown() return combat end
 function StaticPopup_Show(name, text)
   shown[#shown + 1] = text
   StaticPopupDialogs[name].OnHide()
 end
 C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+C_AddOns = {
+  IsAddOnLoaded = function() return false end,
+  EnableAddOn = function() end,
+  LoadAddOn = function() return true end, -- no old data
+}
 function CreateFrame()
-  events = {}
-  return {
-    RegisterEvent = function(_, event) events[event] = true end,
-    UnregisterEvent = function(_, event) events[event] = nil end,
-    SetScript = function(self, _, fn) handler = function(...) if events[(...)] then fn(self, ...) end end end,
-  }
+  local frame = { events = {} }
+  function frame:RegisterEvent(event) self.events[event] = true end
+  function frame:UnregisterEvent(event) self.events[event] = nil end
+  function frame:SetScript(_, fn) self.fn = fn end
+  frames[#frames + 1] = frame
+  return frame
+end
+local function handler(event, ...)
+  for _, frame in ipairs(frames) do if frame.events[event] then frame:fn(event, ...) end end
 end
 
 local ns
-local function login(patch, saved)
-  build, combat, shown, timers = patch, false, {}, {}
-  _G.SimpleUnitText, SimpleUnitTextDB, SimpleUnitTextCharDB = nil, nil, nil
+local function login(saved)
+  combat, shown, timers, frames = false, {}, {}, {}
+  _G.PopUnitText, PopUnitTextDB, PopUnitTextCharDB = nil, nil, nil
   local shared = {}
-  for _, file in ipairs({ "SimpleUnitText.lua", "SimpleUnitText_Features.lua", "SimpleUnitText_Snap.lua", "SimpleUnitText_Layout.lua", "SimpleUnitText_Formats.lua", "SimpleUnitText_DB.lua", "SimpleUnitText_Export.lua", "SimpleUnitText_Rebrand.lua" }) do
-    assert(loadfile(file))("SimpleUnitText", shared)
+  for _, file in ipairs({ "PopUnitText.lua", "PopUnitText_Features.lua", "PopUnitText_Snap.lua", "PopUnitText_Layout.lua", "PopUnitText_Formats.lua", "PopUnitText_DB.lua", "PopUnitText_Migration.lua", "PopUnitText_Export.lua", "PopUnitText_Rebrand.lua" }) do
+    assert(loadfile(file))("PopUnitText", shared)
   end
-  ns = _G.SimpleUnitText
-  if saved then SimpleUnitTextDB = saved end
+  ns = _G.PopUnitText
+  if saved then PopUnitTextDB = saved end
   handler("ADDON_LOADED", "OtherAddon")
-  handler("ADDON_LOADED", "SimpleUnitText")
+  handler("ADDON_LOADED", "PopUnitText")
   handler("PLAYER_LOGIN")
 end
 local function runTimers() for _, fn in ipairs(timers) do fn() end end
 
-login(120107); local saved = SimpleUnitTextDB
-runTimers()
-eq(#shown, 1, "shown before the patch, also to new users")
-assert(shown[1]:find("officially becoming", 1, true) and shown[1]:find("Pop UnitText", 1, true), "announces the change")
-login(120107, saved); runTimers()
-eq(#shown, 0, "shown once per account")
-login(120200, saved); runTimers()
-eq(#shown, 0, "not repeated after the patch")
-saved.rebrandNoticeSeen = nil
-login(120200, saved); combat = true; runTimers()
+login(); runTimers()
+eq(#shown, 0, "new installs never see it")
+local saved = PopUnitTextDB
+login(saved); runTimers()
+eq(#shown, 0, "and don't on later logins")
+saved.renameNoticeSeen, saved.rebrandNoticeSeen = nil, true
+login(saved); combat = true; runTimers()
 eq(#shown, 0, "waits for combat to end")
 combat = false; handler("PLAYER_REGEN_ENABLED")
-eq(#shown, 1, "shown after combat")
-assert(shown[1]:find("is now", 1, true), "says the change has happened")
-login(120200); runTimers()
-eq(#shown, 0, "new installs after the patch never see it")
+eq(#shown, 1, "shown after combat, also to players who closed the earlier popup")
+assert(shown[1]:find("is now", 1, true) and shown[1]:find("PopUnitText", 1, true), "says the change has happened")
+login(saved); runTimers()
+eq(#shown, 0, "shown once per account")
 
 -- Import parser: round trip, and shared strings can never run code.
 local Export = ns.Export

@@ -38,20 +38,20 @@ end
 -- the client assigns the saved tables, then the addon reads settings.
 local function login(class, savedGlobal, savedChar)
   currentClass = class
-  _G.SimpleUnitText = nil
-  SimpleUnitTextDB, SimpleUnitTextCharDB = nil, nil
+  _G.PopUnitText = nil
+  PopUnitTextDB, PopUnitTextCharDB = nil, nil
   local ns = {}
-  for _, file in ipairs({ "SimpleUnitText.lua", "SimpleUnitText_Features.lua", "SimpleUnitText_Snap.lua", "SimpleUnitText_Layout.lua", "SimpleUnitText_Formats.lua", "SimpleUnitText_Visibility.lua", "SimpleUnitText_DB.lua", "SimpleUnitText_Export.lua", "SimpleUnitText_ProfilesUI.lua" }) do
-    assert(loadfile(file))("SimpleUnitText", ns)
+  for _, file in ipairs({ "PopUnitText.lua", "PopUnitText_Features.lua", "PopUnitText_Snap.lua", "PopUnitText_Layout.lua", "PopUnitText_Formats.lua", "PopUnitText_Visibility.lua", "PopUnitText_DB.lua", "PopUnitText_Export.lua", "PopUnitText_ProfilesUI.lua" }) do
+    assert(loadfile(file))("PopUnitText", ns)
   end
-  ns = _G.SimpleUnitText
-  SimpleUnitTextDB = savedGlobal and persist(savedGlobal) or SimpleUnitTextDB
-  SimpleUnitTextCharDB = savedChar and persist(savedChar) or SimpleUnitTextCharDB
+  ns = _G.PopUnitText
+  PopUnitTextDB = savedGlobal and persist(savedGlobal) or PopUnitTextDB
+  PopUnitTextCharDB = savedChar and persist(savedChar) or PopUnitTextCharDB
   return ns
 end
 
 local function logout()
-  return persist(SimpleUnitTextDB), persist(SimpleUnitTextCharDB)
+  return persist(PopUnitTextDB), persist(PopUnitTextCharDB)
 end
 
 ---------------------------------------------------------------------------
@@ -65,10 +65,10 @@ local view = DB:GetActiveProfile()
 -- shifts x by the same constant (half the old default gap).
 local DSX = DB:NewDefaultProfile().secondary.x
 eq(DSX, 4, "default secondary x")
-eq(SimpleUnitTextDB.version, ns.DB_VERSION, "fresh global root version")
-eq(type(SimpleUnitTextDB.classProfiles.ROGUE), "table", "rogue class layer auto-created")
-eq(view.secondary, SimpleUnitTextDB.classProfiles.ROGUE.secondary, "secondary comes from the class layer")
-eq(view.player, SimpleUnitTextDB.globalProfiles.Default.player, "player section comes from the account profile")
+eq(PopUnitTextDB.version, ns.DB_VERSION, "fresh global root version")
+eq(type(PopUnitTextDB.classProfiles.ROGUE), "table", "rogue class layer auto-created")
+eq(view.secondary, PopUnitTextDB.classProfiles.ROGUE.secondary, "secondary comes from the class layer")
+eq(view.player, PopUnitTextDB.globalProfiles.Default.player, "player section comes from the account profile")
 eq(DB:GetActiveProfile(), view, "resolved view is cached")
 eq(DB:GetEditTarget("secondary").layer, "class", "secondary edits target the class layer")
 eq(DB:GetEditTarget("secondary").classToken, "ROGUE", "class edit target names the class")
@@ -87,18 +87,18 @@ view.player.hpText.size = 51
 -- Whole-section reassignment (as ResetPositions/options do) is routed too.
 view.hud = { locked = true, scale = 9 }
 DB:NormalizeActiveProfile()
-eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary.x, 77, "secondary edit stored in rogue layer")
-eq(SimpleUnitTextDB.globalProfiles.Default.secondary.x, DSX, "account secondary untouched by class edit")
-eq(SimpleUnitTextDB.globalProfiles.Default.player.hpText.size, 51, "font edit stored in account profile")
-eq(SimpleUnitTextDB.globalProfiles.Default.hud.locked, true, "reassigned section synced to account profile")
-eq(SimpleUnitTextDB.globalProfiles.Default.hud.scale, 2, "reassigned section normalized (scale clamped)")
-eq(SimpleUnitTextDB.globalProfiles.Default.hud.snapDistance, 10, "reassigned section gains defaults")
-eq(SimpleUnitTextDB.globalProfiles.Default.mainFrame, nil, "no legacy main frame in v4 profiles")
+eq(PopUnitTextDB.classProfiles.ROGUE.secondary.x, 77, "secondary edit stored in rogue layer")
+eq(PopUnitTextDB.globalProfiles.Default.secondary.x, DSX, "account secondary untouched by class edit")
+eq(PopUnitTextDB.globalProfiles.Default.player.hpText.size, 51, "font edit stored in account profile")
+eq(PopUnitTextDB.globalProfiles.Default.hud.locked, true, "reassigned section synced to account profile")
+eq(PopUnitTextDB.globalProfiles.Default.hud.scale, 2, "reassigned section normalized (scale clamped)")
+eq(PopUnitTextDB.globalProfiles.Default.hud.snapDistance, 10, "reassigned section gains defaults")
+eq(PopUnitTextDB.globalProfiles.Default.mainFrame, nil, "no legacy main frame in v4 profiles")
 view.secondary = { enabled = true, resourceMode = "COMBO_POINTS", x = 88 }
 DB:NormalizeActiveProfile()
-eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary.x, 88, "reassigned class section synced to class layer")
-eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary.maxValue, 5, "reassigned class section normalized")
-eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary.colorSpecOverrides ~= nil, true, "class layer spec overrides normalized")
+eq(PopUnitTextDB.classProfiles.ROGUE.secondary.x, 88, "reassigned class section synced to class layer")
+eq(PopUnitTextDB.classProfiles.ROGUE.secondary.maxValue, 5, "reassigned class section normalized")
+eq(PopUnitTextDB.classProfiles.ROGUE.secondary.colorSpecOverrides ~= nil, true, "class layer spec overrides normalized")
 
 ---------------------------------------------------------------------------
 -- 2. A second rogue (new character) automatically gets the rogue settings;
@@ -119,7 +119,7 @@ DB = ns.DB
 view = DB:GetActiveProfile()
 eq(view.player.hpText.size, 51, "mage shares account fonts")
 eq(view.secondary.x, DSX, "mage seeded from the account profile, not the rogue layer")
-eq(type(SimpleUnitTextDB.classProfiles.MAGE), "table", "mage class layer created")
+eq(type(PopUnitTextDB.classProfiles.MAGE), "table", "mage class layer created")
 view.secondary.x = 11
 view.player.hpText.size = 60
 savedGlobal = logout()
@@ -130,7 +130,7 @@ view = DB:GetActiveProfile()
 eq(view.secondary.x, 88, "mage edit does not affect rogues")
 eq(view.secondary.y, -40, "second rogue's class edit applies to all rogues")
 eq(view.player.hpText.size, 60, "account font change from mage applies to rogues")
-eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary ~= SimpleUnitTextDB.globalProfiles.Default.secondary, true, "layers never share tables")
+eq(PopUnitTextDB.classProfiles.ROGUE.secondary ~= PopUnitTextDB.globalProfiles.Default.secondary, true, "layers never share tables")
 
 ---------------------------------------------------------------------------
 -- 3. Character override wins over class and account layers.
@@ -140,13 +140,13 @@ charProfile.secondary.x = 300
 DB:SetActiveScope("character")
 DB:SetActiveProfile("character", "Solo")
 view = DB:GetActiveProfile()
-eq(view, SimpleUnitTextCharDB.charProfiles.Solo, "character scope renders the character profile directly")
+eq(view, PopUnitTextCharDB.charProfiles.Solo, "character scope renders the character profile directly")
 eq(view.secondary.x, 300, "character override wins")
 eq(DB:GetEditTarget("secondary").layer, "character", "character scope edits the character profile")
 eq(DB:IsClassLayerActive(), false, "class layer inactive in character scope")
 eq(ns.ProfilesUI.DescribeEditTarget("secondary"), "Character profile 'Solo' - this character only", "UI describes character edit target")
 view.secondary.x = 301
-eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary.x, 88, "character edit does not touch rogue layer")
+eq(PopUnitTextDB.classProfiles.ROGUE.secondary.x, 88, "character edit does not touch rogue layer")
 DB:SetActiveScope("global")
 eq(DB:GetActiveProfile().secondary.x, 88, "switching back resolves class layer again")
 
@@ -155,7 +155,7 @@ eq(DB:GetActiveProfile().secondary.x, 88, "switching back resolves class layer a
 ---------------------------------------------------------------------------
 DB:SetClassLayerEnabled(false)
 view = DB:GetActiveProfile()
-eq(view, SimpleUnitTextDB.globalProfiles.Default, "class layer disabled renders account profile")
+eq(view, PopUnitTextDB.globalProfiles.Default, "class layer disabled renders account profile")
 eq(DB:GetEditTarget("secondary").layer, "account", "class layer disabled routes secondary to account")
 DB:SetClassLayerEnabled(true)
 eq(DB:GetActiveProfile().secondary.x, 88, "re-enabling class layer restores class settings")
@@ -166,10 +166,10 @@ eq(DB:GetActiveProfile().secondary.x, 88, "re-enabling class layer restores clas
 DB:ResetClassProfile("ROGUE")
 eq(DB:GetActiveProfile().secondary.x, DSX, "reset class layer to defaults")
 eq(DB:GetActiveProfile().secondary.resourceMode, "AUTO", "reset class layer resource mode")
-eq(SimpleUnitTextDB.globalProfiles.Default.player.hpText.size, 60, "class reset keeps account settings")
+eq(PopUnitTextDB.globalProfiles.Default.player.hpText.size, 60, "class reset keeps account settings")
 DB:GetActiveProfile().secondary.x = 12
 DB:DeleteClassProfile("ROGUE")
-eq(SimpleUnitTextDB.classProfiles.ROGUE, nil, "class layer deleted")
+eq(PopUnitTextDB.classProfiles.ROGUE, nil, "class layer deleted")
 eq(DB:GetActiveProfile().secondary.x, DSX, "deleted class layer reseeds from account profile")
 eq(#DB:GetClassProfileTokens(), 2, "two class layers known")
 DB:GetActiveProfile().secondary.x = 88
@@ -196,9 +196,9 @@ assert(ns.Export:Import(encoded, "global", "FromRogue", false))
 view = DB:GetActiveProfile()
 eq(DB:GetActiveProfileName(), "FromRogue", "import activates profile")
 eq(view.secondary.x, 88, "import shows exported class settings")
-eq(SimpleUnitTextDB.classProfiles.PALADIN.secondary.x, 88, "import wrote paladin class layer")
-eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary.x, 88, "import left rogue layer alone")
-eq(SimpleUnitTextDB.classProfiles.MAGE.secondary.x, 11, "import left mage layer alone")
+eq(PopUnitTextDB.classProfiles.PALADIN.secondary.x, 88, "import wrote paladin class layer")
+eq(PopUnitTextDB.classProfiles.ROGUE.secondary.x, 88, "import left rogue layer alone")
+eq(PopUnitTextDB.classProfiles.MAGE.secondary.x, 11, "import left mage layer alone")
 assert(ns.Export:Import(encoded, "character", "Mine", false))
 eq(DB:GetActiveScope(), "character", "character import switches scope")
 eq(DB:GetActiveProfile().secondary.x, 88, "character import keeps class sections in character profile")
@@ -230,18 +230,18 @@ local v2Char = {
 ns = login("ROGUE", v2Global, v2Char)
 DB = ns.DB
 view = DB:GetActiveProfile()
-eq(SimpleUnitTextDB.version, ns.DB_VERSION, "global root migrated")
-eq(SimpleUnitTextCharDB.version, ns.DB_VERSION, "character root migrated")
+eq(PopUnitTextDB.version, ns.DB_VERSION, "global root migrated")
+eq(PopUnitTextCharDB.version, ns.DB_VERSION, "character root migrated")
 eq(view.secondary.x, 20 + DSX, "migrated rogue keeps the secondary it saw (Raid)")
 eq(view.secondary.relativeTo, "playerHealth", "migrated secondary re-anchored to player health")
 eq(view.player.hpText.size, 45, "migrated rogue keeps account settings")
-eq(SimpleUnitTextDB.classProfiles.ROGUE.secondary.x, 20 + DSX, "rogue layer seeded from Raid")
-eq(SimpleUnitTextDB.globalProfiles.Raid.secondary.x, 20 + DSX, "account profile secondary retained")
-eq(SimpleUnitTextDB.globalProfiles.Default.secondary.x, 10 + DSX, "other account profiles retained")
-eq(SimpleUnitTextCharDB.charProfiles.Alt.secondary.x, 31 + DSX, "character profiles retained")
-eq(SimpleUnitTextCharDB.globalProfile, "Raid", "selected account profile retained")
-eq(SimpleUnitTextCharDB.ui.selectedPage, "secondary", "character ui state retained")
-eq(SimpleUnitTextDB.classLayerEnabled, true, "class layer enabled by migration")
+eq(PopUnitTextDB.classProfiles.ROGUE.secondary.x, 20 + DSX, "rogue layer seeded from Raid")
+eq(PopUnitTextDB.globalProfiles.Raid.secondary.x, 20 + DSX, "account profile secondary retained")
+eq(PopUnitTextDB.globalProfiles.Default.secondary.x, 10 + DSX, "other account profiles retained")
+eq(PopUnitTextCharDB.charProfiles.Alt.secondary.x, 31 + DSX, "character profiles retained")
+eq(PopUnitTextCharDB.globalProfile, "Raid", "selected account profile retained")
+eq(PopUnitTextCharDB.ui.selectedPage, "secondary", "character ui state retained")
+eq(PopUnitTextDB.classLayerEnabled, true, "class layer enabled by migration")
 
 -- Idempotent: a second login with the migrated data changes nothing.
 local migratedGlobal, migratedChar = logout()
@@ -252,9 +252,9 @@ eq(serialize(againGlobal), serialize(migratedGlobal), "global migration idempote
 eq(serialize(againChar), serialize(migratedChar), "character migration idempotent")
 
 -- Re-running the migration functions directly is also a no-op.
-ns.DB:MigrateGlobalRoot(SimpleUnitTextDB)
-ns.DB:MigrateCharacterRoot(SimpleUnitTextCharDB, SimpleUnitTextDB, "ROGUE")
-eq(serialize(persist(SimpleUnitTextDB)), serialize(migratedGlobal), "explicit global migration rerun is a no-op")
+ns.DB:MigrateGlobalRoot(PopUnitTextDB)
+ns.DB:MigrateCharacterRoot(PopUnitTextCharDB, PopUnitTextDB, "ROGUE")
+eq(serialize(persist(PopUnitTextDB)), serialize(migratedGlobal), "explicit global migration rerun is a no-op")
 
 -- Another v2 rogue that used a different account profile gets the shared
 -- rogue layer; its own account profile is not modified.
@@ -264,7 +264,7 @@ ns = login("ROGUE", migratedGlobal, otherV2Char)
 view = ns.DB:GetActiveProfile()
 eq(view.secondary.x, 20 + DSX, "second migrated rogue uses the shared rogue layer")
 eq(view.player.hpText.size, 40, "second migrated rogue keeps its account profile")
-eq(SimpleUnitTextDB.globalProfiles.Default.secondary.x, 10 + DSX, "second rogue's account secondary retained")
+eq(PopUnitTextDB.globalProfiles.Default.secondary.x, 10 + DSX, "second rogue's account secondary retained")
 
 -- A v2 character in character scope keeps its character profile and does
 -- not seed a class layer.
@@ -274,7 +274,7 @@ charScopeV2.charProfile = "Alt"
 ns = login("WARLOCK", persist(v2Global), charScopeV2)
 view = ns.DB:GetActiveProfile()
 eq(view.secondary.x, 31 + DSX, "character-scope migration keeps character profile")
-eq(SimpleUnitTextDB.classProfiles.WARLOCK, nil, "character-scope migration does not seed class layer")
+eq(PopUnitTextDB.classProfiles.WARLOCK, nil, "character-scope migration does not seed class layer")
 
 -- Legacy (pre-v2) flat layout still migrates and gains a class layer.
 ns = login("DRUID", { frameX = 12, frameY = 34, fontPHp = 30, activeProfile = "Default" }, nil)
@@ -286,8 +286,8 @@ eq(view.elements.playerHealth.point, "TOPRIGHT", "legacy root point")
 eq(view.elements.playerHealth.x, 8, "legacy layout migrated x")
 eq(view.elements.playerHealth.y, 96, "legacy layout migrated y")
 eq(view.player.hpText.size, 30, "legacy fonts migrated")
-eq(type(SimpleUnitTextDB.classProfiles.DRUID), "table", "legacy migration gets class layer")
-eq(SimpleUnitTextDB.version, ns.DB_VERSION, "legacy migration version")
+eq(type(PopUnitTextDB.classProfiles.DRUID), "table", "legacy migration gets class layer")
+eq(PopUnitTextDB.version, ns.DB_VERSION, "legacy migration version")
 
 ---------------------------------------------------------------------------
 -- 8. Class unknown (too early in login) falls back to account, uncached.
@@ -295,10 +295,10 @@ eq(SimpleUnitTextDB.version, ns.DB_VERSION, "legacy migration version")
 ns = login("ROGUE", migratedGlobal, migratedChar)
 currentClass = nil
 view = ns.DB:GetActiveProfile()
-eq(view, SimpleUnitTextDB.globalProfiles.Raid, "unknown class renders account profile")
+eq(view, PopUnitTextDB.globalProfiles.Raid, "unknown class renders account profile")
 currentClass = "ROGUE"
 view = ns.DB:GetActiveProfile()
-eq(view.secondary, SimpleUnitTextDB.classProfiles.ROGUE.secondary, "class resolved once known")
+eq(view.secondary, PopUnitTextDB.classProfiles.ROGUE.secondary, "class resolved once known")
 
 ---------------------------------------------------------------------------
 -- 9. v3 -> v4: the single-frame layout becomes per-element anchors that
@@ -328,9 +328,9 @@ local v3Char = { version = 3, scope = "global", globalProfile = "Default", charP
 ns = login("ROGUE", v3Global, v3Char)
 DB = ns.DB
 view = DB:GetActiveProfile()
-eq(SimpleUnitTextDB.version, ns.DB_VERSION, "v3 global root migrated")
-eq(SimpleUnitTextCharDB.version, ns.DB_VERSION, "v3 character root migrated")
-local account = SimpleUnitTextDB.globalProfiles.Default
+eq(PopUnitTextDB.version, ns.DB_VERSION, "v3 global root migrated")
+eq(PopUnitTextCharDB.version, ns.DB_VERSION, "v3 character root migrated")
+local account = PopUnitTextDB.globalProfiles.Default
 eq(account.mainFrame, nil, "old main frame removed after conversion")
 eq(account.layout, nil, "old layout removed after conversion")
 eq(account.hud.locked, true, "lock carried over")
@@ -357,12 +357,12 @@ eq(e.targetPower.y, -2, "target line gap")
 eq(e.targetPower.justify, "RIGHT", "target power justify")
 eq(view.visibility.showPlayerAbsorb, false, "new elements start disabled")
 eq(view.visibility.showTargetName, false, "new name line starts disabled")
-local raid = SimpleUnitTextDB.globalProfiles.Raid.elements.playerHealth
+local raid = PopUnitTextDB.globalProfiles.Raid.elements.playerHealth
 eq(raid.x, 40, "every account profile converted (Raid)")
-eq(SimpleUnitTextCharDB.charProfiles.Default.elements.playerHealth.x, -110, "character profiles converted")
+eq(PopUnitTextCharDB.charProfiles.Default.elements.playerHealth.x, -110, "character profiles converted")
 -- Class-layer secondary was relative to the old frame's BOTTOM; it now hangs
 -- off player health's TOPRIGHT at the same screen spot.
-local classSecondary = SimpleUnitTextDB.classProfiles.ROGUE.secondary
+local classSecondary = PopUnitTextDB.classProfiles.ROGUE.secondary
 eq(classSecondary.relativeTo, "playerHealth", "class secondary re-anchored")
 eq(classSecondary.relativePoint, "TOPRIGHT", "class secondary relative point")
 eq(classSecondary.x, 20, "class secondary x (10 + gap/2)")
@@ -370,12 +370,12 @@ eq(classSecondary.y, -122, "class secondary y (-20 - 120 + 18)")
 eq(classSecondary.locked, nil, "per-window lock folded into hud.locked")
 eq(view.secondary.x, 20, "view uses converted class secondary")
 -- Backup of the old fields.
-local backup = SimpleUnitTextDB.layoutBackupV3
+local backup = PopUnitTextDB.layoutBackupV3
 assert(backup and backup.profiles.Default and backup.profiles.Raid, "account layout backup kept")
 eq(backup.profiles.Default.mainFrame.y, 300, "backup holds the old main frame")
 eq(backup.profiles.Default.layout.gap, 20, "backup holds the old layout")
 eq(backup.classSecondary.ROGUE.x, 10, "backup holds the old class secondary anchor")
-assert(SimpleUnitTextCharDB.layoutBackupV3.profiles.Default, "character layout backup kept")
+assert(PopUnitTextCharDB.layoutBackupV3.profiles.Default, "character layout backup kept")
 
 -- Idempotent: logging in again (any class) changes nothing.
 local v4Global, v4Char = logout()
@@ -384,8 +384,8 @@ ns.DB:GetActiveProfile()
 local g2, c2 = logout()
 eq(serialize(g2), serialize(v4Global), "v4 global migration idempotent")
 eq(serialize(c2), serialize(v4Char), "v4 character migration idempotent")
-ns.DB:MigrateLegacyLayout(SimpleUnitTextDB.globalProfiles.Default)
-eq(serialize(persist(SimpleUnitTextDB)), serialize(v4Global), "explicit layout migration rerun is a no-op")
+ns.DB:MigrateLegacyLayout(PopUnitTextDB.globalProfiles.Default)
+eq(serialize(persist(PopUnitTextDB)), serialize(v4Global), "explicit layout migration rerun is a no-op")
 
 -- An old (pre-v4) export string converts on import.
 ns = login("ROGUE", v4Global, v4Char)
@@ -399,7 +399,7 @@ ns.Export.BuildPayload = function() return oldPayload end
 local encodedOld = ns.Export:EncodeProfile("global", "Default")
 ns.Export.BuildPayload = realBuild
 assert(ns.Export:Import(encodedOld, "global", "OldImport", false))
-local imported = SimpleUnitTextDB.globalProfiles.OldImport
+local imported = PopUnitTextDB.globalProfiles.OldImport
 eq(imported.mainFrame, nil, "old export converted on import")
 eq(imported.elements.playerHealth.x, 26, "old export position converted (30 - gap/2)")
 eq(imported.elements.playerHealth.y, -138, "old export y converted (-200 + 80 - 18)")
@@ -410,7 +410,7 @@ eq(imported.elements.playerHealth.y, -138, "old export y converted (-200 + 80 - 
 --     An explicitly chosen resource keeps its scaling. Idempotent.
 ---------------------------------------------------------------------------
 ns = login("DRUID", v4Global, v4Char)
-local v5Global = persist(SimpleUnitTextDB)
+local v5Global = persist(PopUnitTextDB)
 v5Global.version = 4
 v5Global.classProfiles = v5Global.classProfiles or {}
 v5Global.classProfiles.DRUID = { secondary = { resourceMode = "AUTO", maxValue = 6, valueMode = "SCALED" } }
@@ -418,26 +418,26 @@ v5Global.classProfiles.PALADIN = { secondary = { resourceMode = "HOLY_POWER", ma
 v5Global.globalProfiles.Default.secondary.resourceMode = "AUTO"
 v5Global.globalProfiles.Default.secondary.valueMode = "SCALED"
 v5Global.globalProfiles.Raid = { secondary = { resourceMode = "CHI", maxValue = 6 } }
-local v5Char = persist(SimpleUnitTextCharDB)
+local v5Char = persist(PopUnitTextCharDB)
 v5Char.version = 4
 v5Char.charProfiles.Default.secondary.resourceMode = "AUTO"
 v5Char.charProfiles.Default.secondary.valueMode = "SCALED"
 ns = login("DRUID", v5Global, v5Char)
 DB = ns.DB
 DB:EnsureInitialized()
-eq(SimpleUnitTextDB.classProfiles.DRUID.secondary.valueMode, "ACTUAL", "auto-detect class layer switched to actual count")
-eq(SimpleUnitTextDB.classProfiles.DRUID.secondary.maxValue, 6, "stored max kept")
-eq(SimpleUnitTextDB.classProfiles.PALADIN.secondary.valueMode, "SCALED", "explicit resource keeps scaling")
-eq(SimpleUnitTextDB.globalProfiles.Default.secondary.valueMode, "ACTUAL", "auto-detect account profile switched")
-eq(SimpleUnitTextDB.globalProfiles.Raid.secondary.valueMode, "SCALED", "explicit resource without stored mode stays scaled")
-eq(SimpleUnitTextCharDB.charProfiles.Default.secondary.valueMode, "ACTUAL", "auto-detect character profile switched")
+eq(PopUnitTextDB.classProfiles.DRUID.secondary.valueMode, "ACTUAL", "auto-detect class layer switched to actual count")
+eq(PopUnitTextDB.classProfiles.DRUID.secondary.maxValue, 6, "stored max kept")
+eq(PopUnitTextDB.classProfiles.PALADIN.secondary.valueMode, "SCALED", "explicit resource keeps scaling")
+eq(PopUnitTextDB.globalProfiles.Default.secondary.valueMode, "ACTUAL", "auto-detect account profile switched")
+eq(PopUnitTextDB.globalProfiles.Raid.secondary.valueMode, "SCALED", "explicit resource without stored mode stays scaled")
+eq(PopUnitTextCharDB.charProfiles.Default.secondary.valueMode, "ACTUAL", "auto-detect character profile switched")
 eq(DB:GetActiveProfile().secondary.valueMode, "ACTUAL", "druid view uses actual count")
-eq(SimpleUnitTextDB.version, ns.DB_VERSION, "v4 root migrated to v5")
-SimpleUnitTextDB.classProfiles.DRUID.secondary.valueMode = "SCALED"
-local afterChoice = persist(SimpleUnitTextDB)
-ns = login("DRUID", afterChoice, persist(SimpleUnitTextCharDB))
+eq(PopUnitTextDB.version, ns.DB_VERSION, "v4 root migrated to v5")
+PopUnitTextDB.classProfiles.DRUID.secondary.valueMode = "SCALED"
+local afterChoice = persist(PopUnitTextDB)
+ns = login("DRUID", afterChoice, persist(PopUnitTextCharDB))
 ns.DB:EnsureInitialized()
-eq(SimpleUnitTextDB.classProfiles.DRUID.secondary.valueMode, "SCALED", "a later manual choice of Scaled is kept")
+eq(PopUnitTextDB.classProfiles.DRUID.secondary.valueMode, "SCALED", "a later manual choice of Scaled is kept")
 eq(ns.DB:NewDefaultProfile().secondary.valueMode, "ACTUAL", "new profiles default to actual count")
 
 print("PASS: profile layers, class auto-assignment, migration, edit routing, export/import")

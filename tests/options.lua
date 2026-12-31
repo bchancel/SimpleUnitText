@@ -134,25 +134,25 @@ end
 
 local ns = {}
 for _, file in ipairs({
-  "SimpleUnitText.lua",
-  "SimpleUnitText_Features.lua",
-  "SimpleUnitText_UITheme.lua",
-  "SimpleUnitText_Snap.lua",
-  "SimpleUnitText_Layout.lua",
-  "SimpleUnitText_Formats.lua",
-  "SimpleUnitText_Visibility.lua",
-  "SimpleUnitText_DB.lua",
-  "SimpleUnitText_Anchors.lua",
-  "SimpleUnitText_Curves.lua",
-  "SimpleUnitText_Export.lua",
+  "PopUnitText.lua",
+  "PopUnitText_Features.lua",
+  "PopUnitText_UITheme.lua",
+  "PopUnitText_Snap.lua",
+  "PopUnitText_Layout.lua",
+  "PopUnitText_Formats.lua",
+  "PopUnitText_Visibility.lua",
+  "PopUnitText_DB.lua",
+  "PopUnitText_Anchors.lua",
+  "PopUnitText_Curves.lua",
+  "PopUnitText_Export.lua",
 }) do
-  assert(loadfile(file))("SimpleUnitText", ns)
+  assert(loadfile(file))("PopUnitText", ns)
 end
 ns.secondaryResourceEntries = {
   { key = "AUTO", label = "Automatic" },
   { key = "COMBO_POINTS", label = "Combo Points" },
 }
-assert(loadfile("SimpleUnitText_SecondaryGraphics.lua"))("SimpleUnitText", ns)
+assert(loadfile("PopUnitText_SecondaryGraphics.lua"))("PopUnitText", ns)
 ns.RefreshAddon = function() refreshCount = refreshCount + 1 end
 local addonCalls = {}
 ns.Addon = {
@@ -164,18 +164,18 @@ ns.Addon = {
 }
 
 -- Every options module must load in TOC order.
-local toc = assert(io.open("SimpleUnitText.toc", "r"))
+local toc = assert(io.open("PopUnitText.toc", "r"))
 local optionFiles = {}
 for line in toc:lines() do
   line = line:gsub("%s+$", "")
-  if line:match("^SimpleUnitText_UIWidgets") or line:match("^SimpleUnitText_Options") or line:match("^SimpleUnitText_ProfilesUI") then
+  if line:match("^PopUnitText_UIWidgets") or line:match("^PopUnitText_Options") or line:match("^PopUnitText_ProfilesUI") then
     optionFiles[#optionFiles + 1] = line
   end
 end
 toc:close()
 assert(#optionFiles >= 3, "options modules listed in TOC")
 for _, file in ipairs(optionFiles) do
-  assert(loadfile(file))("SimpleUnitText", ns)
+  assert(loadfile(file))("PopUnitText", ns)
 end
 
 local window = ns.ui.ConfigWindow

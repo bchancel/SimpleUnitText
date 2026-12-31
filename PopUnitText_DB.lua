@@ -141,7 +141,7 @@ function DB:NewDefaultProfile()
     -- Account-wide HUD settings: one lock for every element window, snapping,
     -- global scale, font shadow and dead/ghost/offline status text.
     hud = self:NewHudConfig(),
-    -- Per-element window anchors and display options (see SimpleUnitText_Layout.lua).
+    -- Per-element window anchors and display options (see PopUnitText_Layout.lua).
     elements = ns.Layout.NewDefaultElements(),
     secondary = {
       enabled = false,
@@ -167,7 +167,7 @@ function DB:NewDefaultProfile()
       colorCurve = NewCurveDefinition(defaultHealthCurvePoints, "Linear"),
       colorOverrides = {},
       colorSpecOverrides = {},
-      -- Orbs, blocks, ... (SimpleUnitText_SecondaryGraphics.lua).
+      -- Orbs, blocks, ... (PopUnitText_SecondaryGraphics.lua).
       graphics = NewSecondaryGraphics(),
       labelStyle = NewTextStyle(12, nil, "OUTLINE"),
       valueStyle = NewTextStyle(28, nil, "OUTLINE"),
@@ -699,11 +699,11 @@ end
 
 function DB:Initialize()
   resolved = nil
-  SimpleUnitTextDB = SimpleUnitTextDB or {}
-  SimpleUnitTextCharDB = SimpleUnitTextCharDB or {}
+  PopUnitTextDB = PopUnitTextDB or {}
+  PopUnitTextCharDB = PopUnitTextCharDB or {}
 
-  if LooksLikeLegacyRoot(SimpleUnitTextDB) then
-    local legacyRoot = SimpleUnitTextDB
+  if LooksLikeLegacyRoot(PopUnitTextDB) then
+    local legacyRoot = PopUnitTextDB
     local migrated = self:NewGlobalRoot()
 
     if type(legacyRoot.profiles) == "table" then
@@ -719,24 +719,24 @@ function DB:Initialize()
       migrated.globalProfiles[DEFAULT_PROFILE_NAME] = self:ImportLegacyProfile(legacyRoot)
     end
 
-    SimpleUnitTextDB = migrated
+    PopUnitTextDB = migrated
 
     local migratedCharacterRoot = self:NewCharacterRoot()
     local activeProfile = NormalizeProfileName(legacyRoot.activeProfile) or DEFAULT_PROFILE_NAME
     if migrated.globalProfiles[activeProfile] then
       migratedCharacterRoot.globalProfile = activeProfile
     end
-    SimpleUnitTextCharDB = migratedCharacterRoot
+    PopUnitTextCharDB = migratedCharacterRoot
   end
 
-  if type(SimpleUnitTextDB.globalProfiles) ~= "table" then
-    SimpleUnitTextDB = self:NewGlobalRoot()
+  if type(PopUnitTextDB.globalProfiles) ~= "table" then
+    PopUnitTextDB = self:NewGlobalRoot()
   end
 
-  if type(SimpleUnitTextCharDB.charProfiles) ~= "table" then
+  if type(PopUnitTextCharDB.charProfiles) ~= "table" then
     -- A brand-new character root has nothing to migrate; its class layer is
     -- resolved (and seeded if needed) on first use.
-    SimpleUnitTextCharDB = self:NewCharacterRoot()
+    PopUnitTextCharDB = self:NewCharacterRoot()
   end
 
   -- v3 -> v4 layout conversion. Must run before the root MergeDefaults
@@ -744,140 +744,140 @@ function DB:Initialize()
   -- it first would give a stored v3 "Default" profile v4 element defaults and
   -- skip its conversion. Backup and class layers first (they read the old
   -- main frame), then every stored profile's own layout.
-  if (tonumber(SimpleUnitTextDB.version) or 0) < LAYOUT_V4 then
-    BackupLegacyLayouts(SimpleUnitTextDB, "globalProfiles", SimpleUnitTextDB.classProfiles)
-    local profiles = SimpleUnitTextDB.globalProfiles
-    if type(SimpleUnitTextDB.classProfiles) == "table" then
-      self:MigrateClassLayersToV4(SimpleUnitTextDB, profiles[SimpleUnitTextCharDB.globalProfile] or profiles[DEFAULT_PROFILE_NAME])
+  if (tonumber(PopUnitTextDB.version) or 0) < LAYOUT_V4 then
+    BackupLegacyLayouts(PopUnitTextDB, "globalProfiles", PopUnitTextDB.classProfiles)
+    local profiles = PopUnitTextDB.globalProfiles
+    if type(PopUnitTextDB.classProfiles) == "table" then
+      self:MigrateClassLayersToV4(PopUnitTextDB, profiles[PopUnitTextCharDB.globalProfile] or profiles[DEFAULT_PROFILE_NAME])
     end
   end
-  if (tonumber(SimpleUnitTextCharDB.version) or 0) < LAYOUT_V4 then
-    BackupLegacyLayouts(SimpleUnitTextCharDB, "charProfiles", nil)
+  if (tonumber(PopUnitTextCharDB.version) or 0) < LAYOUT_V4 then
+    BackupLegacyLayouts(PopUnitTextCharDB, "charProfiles", nil)
   end
-  for _, profile in pairs(SimpleUnitTextDB.globalProfiles) do
+  for _, profile in pairs(PopUnitTextDB.globalProfiles) do
     self:MigrateLegacyLayout(profile)
   end
-  for _, profile in pairs(SimpleUnitTextCharDB.charProfiles) do
+  for _, profile in pairs(PopUnitTextCharDB.charProfiles) do
     self:MigrateLegacyLayout(profile)
   end
 
   -- v4 -> v5 secondary value mode, before MergeDefaults fills in the new
   -- ACTUAL default (an explicit resource without a stored mode stays SCALED).
-  if (tonumber(SimpleUnitTextDB.version) or 0) < SECONDARY_ACTUAL_V5 then
-    for _, profile in pairs(SimpleUnitTextDB.globalProfiles) do
+  if (tonumber(PopUnitTextDB.version) or 0) < SECONDARY_ACTUAL_V5 then
+    for _, profile in pairs(PopUnitTextDB.globalProfiles) do
       self:MigrateSecondaryValueMode(type(profile) == "table" and profile.secondary)
     end
-    for _, layer in pairs(type(SimpleUnitTextDB.classProfiles) == "table" and SimpleUnitTextDB.classProfiles or {}) do
+    for _, layer in pairs(type(PopUnitTextDB.classProfiles) == "table" and PopUnitTextDB.classProfiles or {}) do
       self:MigrateSecondaryValueMode(type(layer) == "table" and layer.secondary)
     end
   end
-  if (tonumber(SimpleUnitTextCharDB.version) or 0) < SECONDARY_ACTUAL_V5 then
-    for _, profile in pairs(SimpleUnitTextCharDB.charProfiles) do
+  if (tonumber(PopUnitTextCharDB.version) or 0) < SECONDARY_ACTUAL_V5 then
+    for _, profile in pairs(PopUnitTextCharDB.charProfiles) do
       self:MigrateSecondaryValueMode(type(profile) == "table" and profile.secondary)
     end
   end
 
   -- MergeDefaults never overwrites an existing `version`, so the explicit
   -- migrations below still see where stored roots came from.
-  ns.MergeDefaults(SimpleUnitTextDB, self:NewGlobalRoot())
-  ns.MergeDefaults(SimpleUnitTextCharDB, self:NewCharacterRoot())
+  ns.MergeDefaults(PopUnitTextDB, self:NewGlobalRoot())
+  ns.MergeDefaults(PopUnitTextCharDB, self:NewCharacterRoot())
 
-  for _, profileName in ipairs(ns.SortedKeys(SimpleUnitTextDB.globalProfiles)) do
-    NormalizeProfile(SimpleUnitTextDB.globalProfiles[profileName])
+  for _, profileName in ipairs(ns.SortedKeys(PopUnitTextDB.globalProfiles)) do
+    NormalizeProfile(PopUnitTextDB.globalProfiles[profileName])
   end
 
-  for _, profileName in ipairs(ns.SortedKeys(SimpleUnitTextCharDB.charProfiles)) do
-    NormalizeProfile(SimpleUnitTextCharDB.charProfiles[profileName])
+  for _, profileName in ipairs(ns.SortedKeys(PopUnitTextCharDB.charProfiles)) do
+    NormalizeProfile(PopUnitTextCharDB.charProfiles[profileName])
   end
 
-  local globalProfileName = SimpleUnitTextCharDB.globalProfile
-  if type(SimpleUnitTextDB.globalProfiles[globalProfileName]) ~= "table" then
-    SimpleUnitTextCharDB.globalProfile = DEFAULT_PROFILE_NAME
+  local globalProfileName = PopUnitTextCharDB.globalProfile
+  if type(PopUnitTextDB.globalProfiles[globalProfileName]) ~= "table" then
+    PopUnitTextCharDB.globalProfile = DEFAULT_PROFILE_NAME
   end
 
-  local charProfileName = SimpleUnitTextCharDB.charProfile
-  if type(SimpleUnitTextCharDB.charProfiles[charProfileName]) ~= "table" then
-    SimpleUnitTextCharDB.charProfile = DEFAULT_PROFILE_NAME
+  local charProfileName = PopUnitTextCharDB.charProfile
+  if type(PopUnitTextCharDB.charProfiles[charProfileName]) ~= "table" then
+    PopUnitTextCharDB.charProfile = DEFAULT_PROFILE_NAME
   end
 
-  if SimpleUnitTextCharDB.scope ~= ns.PROFILE_SCOPE_CHARACTER then
-    SimpleUnitTextCharDB.scope = ns.PROFILE_SCOPE_GLOBAL
+  if PopUnitTextCharDB.scope ~= ns.PROFILE_SCOPE_CHARACTER then
+    PopUnitTextCharDB.scope = ns.PROFILE_SCOPE_GLOBAL
   end
 
-  if type(SimpleUnitTextDB.globalProfiles[SimpleUnitTextCharDB.globalProfile]) ~= "table" then
-    SimpleUnitTextDB.globalProfiles[SimpleUnitTextCharDB.globalProfile] = self:NewDefaultProfile()
+  if type(PopUnitTextDB.globalProfiles[PopUnitTextCharDB.globalProfile]) ~= "table" then
+    PopUnitTextDB.globalProfiles[PopUnitTextCharDB.globalProfile] = self:NewDefaultProfile()
   end
 
-  self:MigrateGlobalRoot(SimpleUnitTextDB)
-  self:MigrateCharacterRoot(SimpleUnitTextCharDB, SimpleUnitTextDB, GetPlayerClassToken())
+  self:MigrateGlobalRoot(PopUnitTextDB)
+  self:MigrateCharacterRoot(PopUnitTextCharDB, PopUnitTextDB, GetPlayerClassToken())
 end
 
 function DB:EnsureInitialized()
   local defaultCharacterRoot = nil
-  local needsGlobal = type(SimpleUnitTextDB) ~= "table" or type(SimpleUnitTextDB.globalProfiles) ~= "table"
-  local needsCharacter = type(SimpleUnitTextCharDB) ~= "table" or type(SimpleUnitTextCharDB.charProfiles) ~= "table"
+  local needsGlobal = type(PopUnitTextDB) ~= "table" or type(PopUnitTextDB.globalProfiles) ~= "table"
+  local needsCharacter = type(PopUnitTextCharDB) ~= "table" or type(PopUnitTextCharDB.charProfiles) ~= "table"
 
   -- SavedVariables are assigned after this file runs, so an older stored
   -- layout is detected (and migrated once) on first access.
   if needsGlobal or needsCharacter
-    or (tonumber(SimpleUnitTextDB.version) or 0) < DB_VERSION
-    or (tonumber(SimpleUnitTextCharDB.version) or 0) < DB_VERSION
+    or (tonumber(PopUnitTextDB.version) or 0) < DB_VERSION
+    or (tonumber(PopUnitTextCharDB.version) or 0) < DB_VERSION
   then
     self:Initialize()
   end
 
-  if type(SimpleUnitTextDB.globalProfiles) ~= "table" then
-    SimpleUnitTextDB.globalProfiles = self:NewGlobalRoot().globalProfiles
+  if type(PopUnitTextDB.globalProfiles) ~= "table" then
+    PopUnitTextDB.globalProfiles = self:NewGlobalRoot().globalProfiles
   end
 
-  if type(SimpleUnitTextDB.classProfiles) ~= "table" then
-    SimpleUnitTextDB.classProfiles = {}
+  if type(PopUnitTextDB.classProfiles) ~= "table" then
+    PopUnitTextDB.classProfiles = {}
   end
 
-  if type(SimpleUnitTextCharDB.charProfiles) ~= "table" then
+  if type(PopUnitTextCharDB.charProfiles) ~= "table" then
     defaultCharacterRoot = defaultCharacterRoot or self:NewCharacterRoot()
-    SimpleUnitTextCharDB.charProfiles = defaultCharacterRoot.charProfiles
+    PopUnitTextCharDB.charProfiles = defaultCharacterRoot.charProfiles
   end
 
-  if type(SimpleUnitTextCharDB.ui) ~= "table" then
+  if type(PopUnitTextCharDB.ui) ~= "table" then
     defaultCharacterRoot = defaultCharacterRoot or self:NewCharacterRoot()
-    SimpleUnitTextCharDB.ui = defaultCharacterRoot.ui
+    PopUnitTextCharDB.ui = defaultCharacterRoot.ui
   end
 
-  if type(SimpleUnitTextCharDB.ui.configWindow) ~= "table" then
+  if type(PopUnitTextCharDB.ui.configWindow) ~= "table" then
     defaultCharacterRoot = defaultCharacterRoot or self:NewCharacterRoot()
-    SimpleUnitTextCharDB.ui.configWindow = defaultCharacterRoot.ui.configWindow
+    PopUnitTextCharDB.ui.configWindow = defaultCharacterRoot.ui.configWindow
   end
 
-  if type(SimpleUnitTextCharDB.ui.selectedPage) ~= "string" then
-    SimpleUnitTextCharDB.ui.selectedPage = "general"
+  if type(PopUnitTextCharDB.ui.selectedPage) ~= "string" then
+    PopUnitTextCharDB.ui.selectedPage = "general"
   end
 
-  if type(SimpleUnitTextCharDB.ui.importTargetScope) ~= "string" then
-    SimpleUnitTextCharDB.ui.importTargetScope = ns.PROFILE_SCOPE_CHARACTER
+  if type(PopUnitTextCharDB.ui.importTargetScope) ~= "string" then
+    PopUnitTextCharDB.ui.importTargetScope = ns.PROFILE_SCOPE_CHARACTER
   end
 
-  if type(SimpleUnitTextCharDB.ui.importProfileName) ~= "string" then
-    SimpleUnitTextCharDB.ui.importProfileName = "Imported"
+  if type(PopUnitTextCharDB.ui.importProfileName) ~= "string" then
+    PopUnitTextCharDB.ui.importProfileName = "Imported"
   end
 
-  if type(SimpleUnitTextCharDB.globalProfile) ~= "string" then
-    SimpleUnitTextCharDB.globalProfile = DEFAULT_PROFILE_NAME
+  if type(PopUnitTextCharDB.globalProfile) ~= "string" then
+    PopUnitTextCharDB.globalProfile = DEFAULT_PROFILE_NAME
   end
 
-  if type(SimpleUnitTextCharDB.charProfile) ~= "string" then
-    SimpleUnitTextCharDB.charProfile = DEFAULT_PROFILE_NAME
+  if type(PopUnitTextCharDB.charProfile) ~= "string" then
+    PopUnitTextCharDB.charProfile = DEFAULT_PROFILE_NAME
   end
 end
 
 function DB:GetGlobalRoot()
   self:EnsureInitialized()
-  return SimpleUnitTextDB
+  return PopUnitTextDB
 end
 
 function DB:GetCharacterRoot()
   self:EnsureInitialized()
-  return SimpleUnitTextCharDB
+  return PopUnitTextCharDB
 end
 
 function DB:GetConfigWindowState()
@@ -1051,8 +1051,8 @@ end
 -- ---------------------------------------------------------------------------
 
 local function BuildResolved(self)
-  local globalRoot = SimpleUnitTextDB
-  local charRoot = SimpleUnitTextCharDB
+  local globalRoot = PopUnitTextDB
+  local charRoot = PopUnitTextCharDB
   local state = { globalRoot = globalRoot, charRoot = charRoot, cacheable = true }
 
   if charRoot.scope == ns.PROFILE_SCOPE_CHARACTER then
@@ -1102,7 +1102,7 @@ end
 function DB:GetActiveProfile()
   self:EnsureInitialized()
   local state = resolved
-  if state and state.globalRoot == SimpleUnitTextDB and state.charRoot == SimpleUnitTextCharDB then
+  if state and state.globalRoot == PopUnitTextDB and state.charRoot == PopUnitTextCharDB then
     return state.profile
   end
 

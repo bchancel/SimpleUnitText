@@ -1,4 +1,4 @@
-# Pop UnitText (SimpleUnitText)
+# PopUnitText (Formerly SimpleUnitText)
 
 Lightweight text HUD for WoW Retail.
 

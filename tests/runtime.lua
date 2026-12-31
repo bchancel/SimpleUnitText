@@ -161,20 +161,20 @@ local function step(delta)
 end
 local ns = {}
 for _, file in ipairs({
-  "SimpleUnitText.lua", "SimpleUnitText_Features.lua", "SimpleUnitText_Snap.lua", "SimpleUnitText_Layout.lua", "SimpleUnitText_Formats.lua",
-  "SimpleUnitText_Visibility.lua", "SimpleUnitText_DB.lua", "SimpleUnitText_Anchors.lua", "SimpleUnitText_Curves.lua",
-  "SimpleUnitText_Elements.lua", "SimpleUnitText_SecondaryGraphics.lua", "SimpleUnitText_Runtime.lua", "SimpleUnitText_Events.lua",
+  "PopUnitText.lua", "PopUnitText_Features.lua", "PopUnitText_Snap.lua", "PopUnitText_Layout.lua", "PopUnitText_Formats.lua",
+  "PopUnitText_Visibility.lua", "PopUnitText_DB.lua", "PopUnitText_Anchors.lua", "PopUnitText_Curves.lua",
+  "PopUnitText_Elements.lua", "PopUnitText_SecondaryGraphics.lua", "PopUnitText_Runtime.lua", "PopUnitText_Events.lua",
 }) do
-  if file == "SimpleUnitText_Elements.lua" then
+  if file == "PopUnitText_Elements.lua" then
     ns.ui.ConfigWindow = { IsOpen = function() return state.configOpen end }
   end
-  assert(loadfile(file))("SimpleUnitText", ns)
+  assert(loadfile(file))("PopUnitText", ns)
 end
 local newDefault = ns.DB.NewDefaultProfile
 ns.DB.NewDefaultProfile = function(self) count("defaults"); return newDefault(self) end
 emit("PLAYER_ENTERING_WORLD")
 local profile = ns.DB:GetActiveProfile()
-eq(profile.secondary, SimpleUnitTextDB.classProfiles.ROGUE.secondary, "runtime renders the rogue class layer")
+eq(profile.secondary, PopUnitTextDB.classProfiles.ROGUE.secondary, "runtime renders the rogue class layer")
 local hudFrames = ns.Addon.frames
 local pHP, pPow = hudFrames.playerHealth.fs, hudFrames.playerPower.fs
 local tHP, tPow = hudFrames.targetHealth.fs, hudFrames.targetPower.fs
@@ -320,7 +320,7 @@ eq(secondary.text, "60", "form change restores resource text (actual count of th
 -- The actual import/export path must still invalidate replaced profiles and
 -- contain settings only, independent of transient runtime updates.
 time = function() return 123456 end
-assert(loadfile("SimpleUnitText_Export.lua"))("SimpleUnitText", ns)
+assert(loadfile("PopUnitText_Export.lua"))("PopUnitText", ns)
 local encoded = ns.Export:EncodeProfile()
 for i = 1, 10 do emit("UNIT_POWER_FREQUENT", "player", "ENERGY"); step() end
 eq(ns.Export:EncodeProfile(), encoded, "resource updates do not mutate exported settings")

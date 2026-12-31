@@ -1,0 +1,3 @@
+-- SimpleUnitText is now PopUnitText. The game only loads SimpleUnitText's saved data together with
+-- an addon in this folder, so this one exists for PopUnitText to load and copy from
+-- (PopUnitText_Migration.lua). It also replaces the old addon's files, so the two never run together.

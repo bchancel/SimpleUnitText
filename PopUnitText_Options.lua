@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- Options window shell: sidebar navigation, page header, top tabs and the
--- scrolling page host. Page content is registered by the SimpleUnitText_Options*
+-- scrolling page host. Page content is registered by the PopUnitText_Options*
 -- page modules through ConfigWindow:RegisterPage.
 
 local Theme = ns.ui.Theme

@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- Profile-layer UI helpers. Text helpers used by
--- SimpleUnitText_OptionsProfiles.lua; only talks to the ns.DB profile API.
+-- PopUnitText_OptionsProfiles.lua; only talks to the ns.DB profile API.
 local ProfilesUI = {}
 ns.ProfilesUI = ProfilesUI
 

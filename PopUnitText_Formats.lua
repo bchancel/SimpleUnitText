@@ -20,7 +20,7 @@ local _, ns = ...
 --
 -- 12.1.x has no Quantity tag and FormatNumber rejects Secret values from
 -- addon code. Formatters are therefore gated on the "abbreviatedNumbers"
--- feature flag (SimpleUnitText_Features.lua): without it GetFormatter returns
+-- feature flag (PopUnitText_Features.lua): without it GetFormatter returns
 -- nil and every preset uses its full-number format string instead.
 
 ns.Formats = ns.Formats or {}
