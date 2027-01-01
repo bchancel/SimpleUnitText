@@ -32,7 +32,7 @@ ns.DB_VERSION = DB_VERSION
 
 local function NewTextStyle(size, fontFile, flags)
   return {
-    fontFile = fontFile or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",
+    fontFile = fontFile,
     size = size or 12,
     flags = flags or "OUTLINE",
   }
@@ -62,8 +62,8 @@ local defaultManaCurvePoints = {
 }
 
 -- style TEXT keeps the plain number; the other styles draw one shape per
--- point. Colors as it fills: fillColorMode BASE uses the Color tab, COUNT
--- changes every point with the count, STEP gives each point its own color.
+-- point. Legacy fillColorMode seeds useBreakpoints and pointBehavior when
+-- a resource or specialization has not selected them explicitly.
 local function NewSecondaryGraphics()
   return {
     style = "TEXT",
@@ -89,7 +89,7 @@ end
 function DB:NewPlayerPowerOverrideConfig()
   return {
     enabled = false,
-    textStyle = NewTextStyle(34, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
+    textStyle = NewTextStyle(34, nil, "OUTLINE"),
     colorMode = "POWER",
     fixedColor = ns.MakeColor(0.12, 0.62, 1.00, 1),
     colorCurve = NewCurveDefinition(defaultManaCurvePoints, "Linear"),
@@ -111,6 +111,7 @@ function DB:NewHudConfig()
     scale = 1,
     snap = true,
     snapDistance = 10,
+    fontFile = "STANDARD",
     fontShadow = false,
     shadowOffsetX = 1,
     shadowOffsetY = -1,
@@ -161,6 +162,7 @@ function DB:NewDefaultProfile()
       valueMode = "ACTUAL",
       showMax = false,
       hideWhenInactive = false,
+      showUnspentComboPoints = false,
       showLabel = true,
       colorMode = "POWER",
       fixedColor = ns.MakeColor(1, 1, 1, 1),
@@ -173,9 +175,9 @@ function DB:NewDefaultProfile()
       valueStyle = NewTextStyle(28, nil, "OUTLINE"),
     },
     player = {
-      hpText = NewTextStyle(44, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
-      powerText = NewTextStyle(34, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
-      absorbText = NewTextStyle(15, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
+      hpText = NewTextStyle(44, nil, "OUTLINE"),
+      powerText = NewTextStyle(34, nil, "OUTLINE"),
+      absorbText = NewTextStyle(15, nil, "OUTLINE"),
       hpColorMode = "CLASS",
       hpFixedColor = ns.MakeColor(1, 1, 1, 1),
       hpCurve = NewCurveDefinition(defaultHealthCurvePoints, "Linear"),
@@ -188,9 +190,9 @@ function DB:NewDefaultProfile()
       healAbsorbColor = ns.MakeColor(0.95, 0.32, 0.32, 1),
     },
     target = {
-      hpText = NewTextStyle(22, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
-      powerText = NewTextStyle(16, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
-      nameText = NewTextStyle(14, "Fonts\\FRIZQT__.TTF", "OUTLINE"),
+      hpText = NewTextStyle(22, nil, "OUTLINE"),
+      powerText = NewTextStyle(16, nil, "OUTLINE"),
+      nameText = NewTextStyle(14, nil, "OUTLINE"),
       hpColorMode = "REACTION",
       hpFixedColor = ns.MakeColor(1, 0, 0, 1),
       hpCurve = NewCurveDefinition(defaultHealthCurvePoints, "Linear"),
@@ -233,8 +235,9 @@ function DB:NewCharacterRoot()
         relativePoint = "CENTER",
         x = 0,
         y = 0,
-        width = 1100,
-        height = 700,
+        width = 1000,
+        height = 590,
+        scale = 1,
       },
       selectedPage = "general",
       importTargetScope = ns.PROFILE_SCOPE_CHARACTER,
@@ -1109,6 +1112,20 @@ function DB:GetActiveProfile()
   state = BuildResolved(self)
   resolved = state.cacheable and state or nil
   return state.profile
+end
+
+-- Combo-point colors can target another class. Browsing the selector must
+-- not seed that class's account layer before its first login or edit.
+function DB:GetSecondaryForClass(classToken, create)
+  local profile = self:GetActiveProfile()
+  if not classToken or classToken == GetPlayerClassToken() or not self:IsClassLayerActive() then
+    return profile.secondary
+  end
+  local layer = self:GetClassProfile(classToken)
+  if not layer and create then
+    layer = self:EnsureClassProfile(classToken)
+  end
+  return (layer or self:GetProfile(ns.PROFILE_SCOPE_GLOBAL, self:GetCharacterRoot().globalProfile)).secondary
 end
 
 -- Drops the cached view so the next GetActiveProfile() re-resolves it.

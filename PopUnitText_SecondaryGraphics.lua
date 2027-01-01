@@ -31,10 +31,20 @@ Graphics.STYLE_ENTRIES = {
   { key = "ARC", label = "Arc" },
 }
 Graphics.FILL_COLOR_ENTRIES = {
-  { key = "BASE", label = "Off (Color Tab)" },
   { key = "COUNT", label = "All Points Together" },
   { key = "STEP", label = "Each Point Its Own" },
 }
+
+-- Old profiles used one selector for both decisions. Keep those defaults
+-- until the user picks a source or behavior for this resource.
+function Graphics.UsesBreakpoints(settings, colors)
+  if colors.useBreakpoints ~= nil then return colors.useBreakpoints == true end
+  return settings.fillColorMode == "COUNT" or settings.fillColorMode == "STEP"
+end
+
+function Graphics.PointBehavior(settings, colors)
+  return colors.pointBehavior or (settings.fillColorMode == "STEP" and "STEP" or "COUNT")
+end
 
 Graphics.ROTATION_ENTRIES = {
   { key = 0, label = "None (Left to Right)" },
@@ -175,253 +185,269 @@ end
 -- Frames
 --------------------------------------------------------------------------------
 
-local container, flashHolder, flashGroup, flashAnimation
-local segments = {}
-local active = nil -- the current Configure() result
+-- The editor uses a separate renderer with synthetic values. Its bars,
+-- animation and active layout never replace the ones on the HUD.
+function Graphics.NewRenderer(renderer)
+  renderer = renderer or {}
+  local container, flashHolder, flashGroup, flashAnimation
+  local segments = {}
+  local active = nil -- the current Configure() result
 
-local function NewBar(parent, level)
-  local bar = CreateFrame("StatusBar", nil, parent)
-  bar:SetFrameLevel(level)
-  bar:EnableMouse(false)
-  bar:Hide()
-  return bar
-end
-
-local function EnsureContainer(parent)
-  if container then
-    return
+  local function NewBar(parent, level)
+    local bar = CreateFrame("StatusBar", nil, parent)
+    bar:SetFrameLevel(level)
+    bar:EnableMouse(false)
+    bar:Hide()
+    return bar
   end
-  container = CreateFrame("Frame", nil, parent)
-  container:SetFrameLevel(parent:GetFrameLevel() + 1)
-  container:EnableMouse(false)
-  flashHolder = CreateFrame("Frame", nil, container)
-  flashHolder:SetAllPoints(container)
-  flashHolder:EnableMouse(false)
-  flashHolder:SetAlpha(0)
-  flashGroup = flashHolder:CreateAnimationGroup()
-  if flashGroup then
-    flashGroup:SetLooping("BOUNCE")
-    flashAnimation = flashGroup:CreateAnimation("Alpha")
-    flashAnimation:SetFromAlpha(0)
-    flashAnimation:SetToAlpha(0.85)
-    flashAnimation:SetSmoothing("IN_OUT")
-  end
-end
 
-local function EnsureSegment(index)
-  local segment = segments[index]
-  if segment then
+  local function EnsureContainer(parent)
+    if container then
+      return
+    end
+    container = CreateFrame("Frame", nil, parent)
+    container:SetFrameLevel(parent:GetFrameLevel() + 1)
+    container:EnableMouse(false)
+    flashHolder = CreateFrame("Frame", nil, container)
+    flashHolder:SetAllPoints(container)
+    flashHolder:EnableMouse(false)
+    flashHolder:SetAlpha(0)
+    flashGroup = flashHolder:CreateAnimationGroup()
+    if flashGroup then
+      flashGroup:SetLooping("BOUNCE")
+      flashAnimation = flashGroup:CreateAnimation("Alpha")
+      flashAnimation:SetFromAlpha(0)
+      flashAnimation:SetToAlpha(0.85)
+      flashAnimation:SetSmoothing("IN_OUT")
+    end
+  end
+
+  local function EnsureSegment(index)
+    local segment = segments[index]
+    if segment then
+      return segment
+    end
+    local level = container:GetFrameLevel()
+    segment = CreateFrame("Frame", nil, container)
+    segment:SetFrameLevel(level + 1)
+    segment:EnableMouse(false)
+    segment.empty = segment:CreateTexture(nil, "BACKGROUND")
+    segment.empty:SetAllPoints(segment)
+    segment.fill = NewBar(segment, level + 2)
+    segment.fill:SetAllPoints(segment)
+    segment.full = NewBar(segment, level + 3)
+    segment.full:SetAllPoints(segment)
+
+    segment.art = CreateFrame("Frame", nil, segment)
+    segment.art:SetFrameLevel(level + 4)
+    segment.art:SetAllPoints(segment)
+    segment.art:EnableMouse(false)
+    segment.frame = segment.art:CreateTexture(nil, "ARTWORK")
+    segment.frame:SetAllPoints(segment.art)
+    segment.edges = {}
+    for edge = 1, 4 do
+      local texture = segment.art:CreateTexture(nil, "ARTWORK")
+      texture:SetTexture(WHITE_TEXTURE)
+      texture:SetVertexColor(0.03, 0.03, 0.03, 1)
+      segment.edges[edge] = texture
+    end
+    local top, bottom, left, right = segment.edges[1], segment.edges[2], segment.edges[3], segment.edges[4]
+    top:SetPoint("BOTTOMLEFT", segment, "TOPLEFT", -1, -1)
+    top:SetPoint("BOTTOMRIGHT", segment, "TOPRIGHT", 1, -1)
+    top:SetHeight(2)
+    bottom:SetPoint("TOPLEFT", segment, "BOTTOMLEFT", -1, 1)
+    bottom:SetPoint("TOPRIGHT", segment, "BOTTOMRIGHT", 1, 1)
+    bottom:SetHeight(2)
+    left:SetPoint("TOPRIGHT", segment, "TOPLEFT", 1, 0)
+    left:SetPoint("BOTTOMRIGHT", segment, "BOTTOMLEFT", 1, 0)
+    left:SetWidth(2)
+    right:SetPoint("TOPLEFT", segment, "TOPRIGHT", -1, 0)
+    right:SetPoint("BOTTOMLEFT", segment, "BOTTOMRIGHT", -1, 0)
+    right:SetWidth(2)
+
+    segment.flash = NewBar(flashHolder, level + 5)
+    segment.flash:SetPoint("CENTER", segment, "CENTER", 0, 0)
+    segments[index] = segment
     return segment
   end
-  local level = container:GetFrameLevel()
-  segment = CreateFrame("Frame", nil, container)
-  segment:SetFrameLevel(level + 1)
-  segment:EnableMouse(false)
-  segment.empty = segment:CreateTexture(nil, "BACKGROUND")
-  segment.empty:SetAllPoints(segment)
-  segment.fill = NewBar(segment, level + 2)
-  segment.fill:SetAllPoints(segment)
-  segment.full = NewBar(segment, level + 3)
-  segment.full:SetAllPoints(segment)
 
-  segment.art = CreateFrame("Frame", nil, segment)
-  segment.art:SetFrameLevel(level + 4)
-  segment.art:SetAllPoints(segment)
-  segment.art:EnableMouse(false)
-  segment.frame = segment.art:CreateTexture(nil, "ARTWORK")
-  segment.frame:SetAllPoints(segment.art)
-  segment.edges = {}
-  for edge = 1, 4 do
-    local texture = segment.art:CreateTexture(nil, "ARTWORK")
-    texture:SetTexture(WHITE_TEXTURE)
-    texture:SetVertexColor(0.03, 0.03, 0.03, 1)
-    segment.edges[edge] = texture
+  local function SetBarColor(bar, color)
+    bar:SetStatusBarColor(color.r, color.g, color.b, color.a == nil and 1 or color.a)
   end
-  local top, bottom, left, right = segment.edges[1], segment.edges[2], segment.edges[3], segment.edges[4]
-  top:SetPoint("BOTTOMLEFT", segment, "TOPLEFT", -1, -1)
-  top:SetPoint("BOTTOMRIGHT", segment, "TOPRIGHT", 1, -1)
-  top:SetHeight(2)
-  bottom:SetPoint("TOPLEFT", segment, "BOTTOMLEFT", -1, 1)
-  bottom:SetPoint("TOPRIGHT", segment, "BOTTOMRIGHT", 1, 1)
-  bottom:SetHeight(2)
-  left:SetPoint("TOPRIGHT", segment, "TOPLEFT", 1, 0)
-  left:SetPoint("BOTTOMRIGHT", segment, "BOTTOMLEFT", 1, 0)
-  left:SetWidth(2)
-  right:SetPoint("TOPLEFT", segment, "TOPRIGHT", -1, 0)
-  right:SetPoint("BOTTOMLEFT", segment, "BOTTOMRIGHT", -1, 0)
-  right:SetWidth(2)
 
-  segment.flash = NewBar(flashHolder, level + 5)
-  segment.flash:SetPoint("CENTER", segment, "CENTER", 0, 0)
-  segments[index] = segment
-  return segment
-end
+  function renderer.Hide()
+    active = nil
+    if container then
+      container:Hide()
+      if flashGroup then
+        flashGroup:Stop()
+      end
+    end
+  end
 
-local function SetBarColor(bar, color)
-  bar:SetStatusBarColor(color.r, color.g, color.b, color.a == nil and 1 or color.a)
-end
+  -- options: { max = public maximum, amount = bool (no meaningful maximum) }.
+  -- Returns the layout, or nil when the style is text only.
+  function renderer.Configure(parent, settings, options)
+    local style = Graphics.GetStyle(settings)
+    if not style then
+      renderer.Hide()
+      return nil
+    end
 
-function Graphics.Hide()
-  active = nil
-  if container then
-    container:Hide()
+    EnsureContainer(parent)
+    local maxValue = math.max(1, math.floor(tonumber(options.max) or 5))
+    local continuous = options.amount == true or maxValue > MAX_SEGMENTS
+    local layout = Graphics.ComputeLayout(settings, maxValue, continuous)
+    local shape = continuous and "Block" or style.shape
+    local border = continuous or style.border == true
+    local count = #layout.points
+    local canFill = options.amount ~= true
+    local recolor = canFill and settings.recolorFull == true
+    local flash = canFill and settings.flashFull == true
+    -- One bar has a single color, so per-point colors become count colors.
+    local colors = options.colors or {}
+    local defaults = options.fillDefaults or settings
+    local separate = not continuous and Graphics.PointBehavior(defaults, colors) == "STEP"
+    local fillColorMode = "BASE"
+    local stepCurve
+    if canFill and Graphics.UsesBreakpoints(defaults, colors) then
+      fillColorMode = separate and "STEP" or "COUNT"
+    elseif separate and colors.colorMode == "CURVE" and options.curve then
+      fillColorMode = "STEP"
+      stepCurve = options.curve
+    end
+
+    active = {
+      layout = layout,
+      max = maxValue,
+      count = count,
+      recolor = recolor,
+      flash = flash,
+      fillColorMode = fillColorMode,
+      showNumber = style.number == true or settings.showNumber == true,
+    }
+
+    local suffix = layout.vertical and not continuous and style.turnedArt and "V.tga" or ".tga"
+    local glowSuffix = layout.vertical and (style.turnedArt or shape == "Block") and "V.tga" or ".tga"
+    local fillTexture = MEDIA .. shape .. "Fill" .. suffix
+    -- Only the continuous bar is ever partly filled, so only it needs a direction.
+    local orientation = continuous and layout.vertical and "VERTICAL" or "HORIZONTAL"
+    local reverse = continuous and (layout.rotation == 90 or layout.rotation == 180)
+    -- Joined points would show a seam where their halos overlap.
+    local plainFlash = continuous or style.joined
+    for index = 1, count do
+      local segment = EnsureSegment(index)
+      local point = layout.points[index]
+      segment:SetSize(layout.width, layout.height)
+      segment:ClearAllPoints()
+      segment:SetPoint("CENTER", container, "CENTER", point.x, point.y)
+
+      segment.empty:SetTexture(fillTexture)
+      local empty = settings.emptyColor
+      segment.empty:SetVertexColor(empty.r, empty.g, empty.b, empty.a)
+      segment.frame:SetShown(not border)
+      if not border then
+        segment.frame:SetTexture(MEDIA .. shape .. "Frame" .. suffix)
+      end
+      for _, edge in ipairs(segment.edges) do
+        edge:SetShown(border)
+      end
+
+      segment.fill:SetStatusBarTexture(fillTexture)
+      segment.fill:SetOrientation(orientation)
+      segment.fill:SetReverseFill(reverse)
+      segment.fill:SetMinMaxValues(continuous and 0 or index - 1, continuous and maxValue or index)
+      segment.fill:SetValue(0)
+      segment.fill:Show()
+      if fillColorMode == "STEP" then
+        -- Only the static slot index is evaluated here, never live power.
+        local color = stepCurve and stepCurve:Evaluate(index / count)
+          or Graphics.GetStepColor(colors.breakpoints or defaults, index, count)
+        SetBarColor(segment.fill, color)
+      end
+
+      segment.full:SetShown(recolor)
+      if recolor then
+        segment.full:SetStatusBarTexture(fillTexture)
+        segment.full:SetMinMaxValues(maxValue - 1, maxValue)
+        segment.full:SetValue(0)
+        SetBarColor(segment.full, settings.fullColor)
+      end
+
+      segment.flash:SetShown(flash)
+      if flash then
+        local scale = plainFlash and 1 or GLOW_SCALE
+        segment.flash:SetSize(layout.width * scale, layout.height * scale)
+        segment.flash:SetStatusBarTexture(plainFlash and fillTexture or MEDIA .. shape .. "Glow" .. glowSuffix)
+        local texture = segment.flash:GetStatusBarTexture()
+        if texture then
+          texture:SetBlendMode("ADD")
+        end
+        segment.flash:SetMinMaxValues(maxValue - 1, maxValue)
+        segment.flash:SetValue(0)
+        SetBarColor(segment.flash, settings.flashColor)
+      end
+      segment:Show()
+    end
+    for index = count + 1, #segments do
+      segments[index]:Hide()
+      segments[index].flash:Hide()
+    end
+
+    container:SetSize(layout.extentWidth, layout.extentHeight)
+    container:Show()
     if flashGroup then
       flashGroup:Stop()
-    end
-  end
-end
-
--- options: { max = public maximum, amount = bool (no meaningful maximum) }.
--- Returns the layout, or nil when the style is text only.
-function Graphics.Configure(parent, settings, options)
-  local style = Graphics.GetStyle(settings)
-  if not style then
-    Graphics.Hide()
-    return nil
-  end
-
-  EnsureContainer(parent)
-  local maxValue = math.max(1, math.floor(tonumber(options.max) or 5))
-  local continuous = options.amount == true or maxValue > MAX_SEGMENTS
-  local layout = Graphics.ComputeLayout(settings, maxValue, continuous)
-  local shape = continuous and "Block" or style.shape
-  local border = continuous or style.border == true
-  local count = #layout.points
-  local canFill = options.amount ~= true
-  local recolor = canFill and settings.recolorFull == true
-  local flash = canFill and settings.flashFull == true
-  -- One bar has a single color, so per-point colors become count colors.
-  local fillColorMode = settings.fillColorMode
-  if not canFill or (fillColorMode ~= "COUNT" and fillColorMode ~= "STEP") then
-    fillColorMode = "BASE"
-  elseif continuous then
-    fillColorMode = "COUNT"
-  end
-
-  active = {
-    layout = layout,
-    max = maxValue,
-    count = count,
-    recolor = recolor,
-    flash = flash,
-    fillColorMode = fillColorMode,
-    showNumber = style.number == true or settings.showNumber == true,
-  }
-
-  local suffix = layout.vertical and not continuous and style.turnedArt and "V.tga" or ".tga"
-  local glowSuffix = layout.vertical and (style.turnedArt or shape == "Block") and "V.tga" or ".tga"
-  local fillTexture = MEDIA .. shape .. "Fill" .. suffix
-  -- Only the continuous bar is ever partly filled, so only it needs a direction.
-  local orientation = continuous and layout.vertical and "VERTICAL" or "HORIZONTAL"
-  local reverse = continuous and (layout.rotation == 90 or layout.rotation == 180)
-  -- Joined points would show a seam where their halos overlap.
-  local plainFlash = continuous or style.joined
-  for index = 1, count do
-    local segment = EnsureSegment(index)
-    local point = layout.points[index]
-    segment:SetSize(layout.width, layout.height)
-    segment:ClearAllPoints()
-    segment:SetPoint("CENTER", container, "CENTER", point.x, point.y)
-
-    segment.empty:SetTexture(fillTexture)
-    local empty = settings.emptyColor
-    segment.empty:SetVertexColor(empty.r, empty.g, empty.b, empty.a)
-    segment.frame:SetShown(not border)
-    if not border then
-      segment.frame:SetTexture(MEDIA .. shape .. "Frame" .. suffix)
-    end
-    for _, edge in ipairs(segment.edges) do
-      edge:SetShown(border)
-    end
-
-    segment.fill:SetStatusBarTexture(fillTexture)
-    segment.fill:SetOrientation(orientation)
-    segment.fill:SetReverseFill(reverse)
-    segment.fill:SetMinMaxValues(continuous and 0 or index - 1, continuous and maxValue or index)
-    segment.fill:SetValue(0)
-    segment.fill:Show()
-    if fillColorMode == "STEP" then
-      SetBarColor(segment.fill, Graphics.GetStepColor(settings, index, count))
-    end
-
-    segment.full:SetShown(recolor)
-    if recolor then
-      segment.full:SetStatusBarTexture(fillTexture)
-      segment.full:SetMinMaxValues(maxValue - 1, maxValue)
-      segment.full:SetValue(0)
-      SetBarColor(segment.full, settings.fullColor)
-    end
-
-    segment.flash:SetShown(flash)
-    if flash then
-      local scale = plainFlash and 1 or GLOW_SCALE
-      segment.flash:SetSize(layout.width * scale, layout.height * scale)
-      segment.flash:SetStatusBarTexture(plainFlash and fillTexture or MEDIA .. shape .. "Glow" .. glowSuffix)
-      local texture = segment.flash:GetStatusBarTexture()
-      if texture then
-        texture:SetBlendMode("ADD")
+      if flash then
+        flashAnimation:SetDuration(Setting(settings, "flashSpeed", 0.5, 0.1, 2))
+        flashGroup:Play()
       end
-      segment.flash:SetMinMaxValues(maxValue - 1, maxValue)
-      segment.flash:SetValue(0)
-      SetBarColor(segment.flash, settings.flashColor)
     end
-    segment:Show()
-  end
-  for index = count + 1, #segments do
-    segments[index]:Hide()
-    segments[index].flash:Hide()
+    return active
   end
 
-  container:SetSize(layout.extentWidth, layout.extentHeight)
-  container:Show()
-  if flashGroup then
-    flashGroup:Stop()
-    if flash then
-      flashAnimation:SetDuration(Setting(settings, "flashSpeed", 0.5, 0.1, 2))
-      flashGroup:Play()
+  function renderer.SetOffset(parent, x, y)
+    container:ClearAllPoints()
+    container:SetPoint("CENTER", parent, "CENTER", x, y)
+  end
+
+  --------------------------------------------------------------------------------
+  -- Render lane: arguments may be Secret and only go to widget setters.
+  --------------------------------------------------------------------------------
+
+  function renderer.SetValue(value)
+    if not active then
+      return
     end
-  end
-  return active
-end
-
-function Graphics.SetOffset(parent, x, y)
-  container:ClearAllPoints()
-  container:SetPoint("CENTER", parent, "CENTER", x, y)
-end
-
---------------------------------------------------------------------------------
--- Render lane: arguments may be Secret and only go to widget setters.
---------------------------------------------------------------------------------
-
-function Graphics.SetValue(value)
-  if not active then
-    return
-  end
-  for index = 1, active.count do
-    local segment = segments[index]
-    segment.fill:SetValue(value)
-    if active.recolor then
-      segment.full:SetValue(value)
-    end
-    if active.flash then
-      segment.flash:SetValue(value)
+    for index = 1, active.count do
+      local segment = segments[index]
+      segment.fill:SetValue(value)
+      if active.recolor then
+        segment.full:SetValue(value)
+      end
+      if active.flash then
+        segment.flash:SetValue(value)
+      end
     end
   end
+
+  -- Amounts (Stagger) are measured against a value that is itself Secret.
+  function renderer.SetAmount(value, maxValue)
+    if active then
+      segments[1].fill:SetMinMaxValues(0, maxValue)
+      segments[1].fill:SetValue(value)
+    end
+  end
+
+  function renderer.SetFillColor(r, g, b, a)
+    if not active or active.fillColorMode == "STEP" then
+      return
+    end
+    for index = 1, active.count do
+      segments[index].fill:SetStatusBarColor(r, g, b, a)
+    end
+  end
+  return renderer
 end
 
--- Amounts (Stagger) are measured against a value that is itself Secret.
-function Graphics.SetAmount(value, maxValue)
-  if active then
-    segments[1].fill:SetMinMaxValues(0, maxValue)
-    segments[1].fill:SetValue(value)
-  end
-end
-
-function Graphics.SetFillColor(r, g, b, a)
-  if not active or active.fillColorMode == "STEP" then
-    return
-  end
-  for index = 1, active.count do
-    segments[index].fill:SetStatusBarColor(r, g, b, a)
-  end
-end
+Graphics.NewRenderer(Graphics)

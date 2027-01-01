@@ -10,14 +10,6 @@ local ConfigWindow = ns.ui.ConfigWindow
 
 local ALL_SPECS_KEY = "ALL"
 
-local fontEntries = {
-  { key = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", label = "Standard" },
-  { key = "Fonts\\FRIZQT__.TTF", label = "Friz Quadrata" },
-  { key = "Fonts\\ARIALN.TTF", label = "Arial Narrow" },
-  { key = "Fonts\\MORPHEUS.TTF", label = "Morpheus" },
-  { key = "Fonts\\skurri.ttf", label = "Skurri" },
-}
-
 local flagEntries = {
   { key = "", label = "None" },
   { key = "OUTLINE", label = "Outline" },
@@ -85,10 +77,20 @@ local function GetProfile()
   return ns.DB:GetActiveProfile()
 end
 
-local function GetPlayerSpecEntries()
+local function ComboClass(state)
+  if state.configKey == "COMBO_POINTS" and (state.specKey == "DRUID" or state.specKey == "ROGUE") then
+    return state.specKey
+  end
+end
+
+local function GetPlayerSpecEntries(combo)
   local entries = {
     { key = ALL_SPECS_KEY, label = "All Specs" },
   }
+  if combo then
+    entries[#entries + 1] = { key = "DRUID", label = "All Druid" }
+    entries[#entries + 1] = { key = "ROGUE", label = "All Rogue" }
+  end
   local _, _, classID = UnitClass("player")
   if classID and GetNumSpecializationsForClassID and GetSpecializationInfoForClassID then
     local specCount = GetNumSpecializationsForClassID(classID) or 0
@@ -143,11 +145,16 @@ end
 local function CreateTextGrid(parent, title, getStyle)
   return Widgets.CreateSettingsGrid(parent, title, {
     {
-      kind = "dropdown",
+      kind = "font",
       label = "Font",
-      entries = fontEntries,
-      get = function() return getStyle().fontFile end,
-      set = function(value) getStyle().fontFile = value end,
+      inherit = true,
+      getStyle = getStyle,
+      get = function() return ns.Fonts.Choice(getStyle()) end,
+      set = function(value)
+        local style = getStyle()
+        style.fontFile = value ~= "DEFAULT" and value or nil
+        style.fontPinned = value ~= "DEFAULT" or nil
+      end,
     },
     {
       kind = "range",
@@ -214,14 +221,21 @@ local function CreateOverrideAccess(state, getContainer, overridesKey, specOverr
     if access.IsDefault() then
       return nil
     end
-    local container = getContainer()
+    local container = getContainer(createIfMissing)
     if state.specKey ~= ALL_SPECS_KEY then
-      container[specOverridesKey] = container[specOverridesKey] or {}
-      container[specOverridesKey][state.configKey] = container[specOverridesKey][state.configKey] or {}
-      local override = container[specOverridesKey][state.configKey][state.specKey]
+      local bySpec = container[specOverridesKey] and container[specOverridesKey][state.configKey]
+      local override = bySpec and bySpec[state.specKey]
       if type(override) ~= "table" and createIfMissing == true then
-        local generic = container[overridesKey] and container[overridesKey][state.configKey] or nil
+        local generic = container[overridesKey] and container[overridesKey][state.configKey]
+        if state.configKey == "COMBO_POINTS" and not ComboClass(state) then
+          local _, class = UnitClass("player")
+          local classOverride = bySpec and bySpec[class]
+          if classOverride and classOverride.enabled then generic = classOverride end
+        end
         override = type(generic) == "table" and ns.DeepCopy(generic) or createFromBase()
+        if state.configKey == "COMBO_POINTS" then override.enabled = false end
+        container[specOverridesKey] = container[specOverridesKey] or {}
+        container[specOverridesKey][state.configKey] = bySpec or {}
         container[specOverridesKey][state.configKey][state.specKey] = override
       end
       return override
@@ -239,19 +253,22 @@ local function CreateOverrideAccess(state, getContainer, overridesKey, specOverr
   return access
 end
 
-local function CreateOverrideSelectorGrid(parent, title, selectorLabel, state, configEntries, access, defaultNote)
-  return Widgets.CreateSettingsGrid(parent, title, {
+local function OverrideEntries(selectorLabel, state, configEntries, access)
+  return {
     {
       kind = "dropdown",
       label = selectorLabel,
       entries = configEntries,
       get = function() return state.configKey end,
-      set = function(value) state.configKey = value or "DEFAULT" end,
+      set = function(value)
+        if ComboClass(state) and value ~= state.configKey then state.specKey = ALL_SPECS_KEY end
+        state.configKey = value or "DEFAULT"
+      end,
     },
     {
       kind = "dropdown",
       label = "Spec",
-      entries = GetPlayerSpecEntries,
+      entries = function() return GetPlayerSpecEntries(state.configKey == "COMBO_POINTS") end,
       shown = function() return not access.IsDefault() end,
       get = function() return state.specKey end,
       set = function(value) state.specKey = value or ALL_SPECS_KEY end,
@@ -271,15 +288,7 @@ local function CreateOverrideSelectorGrid(parent, title, selectorLabel, state, c
         end
       end,
     },
-  }, {
-    hint = function()
-      if access.IsDefault() then
-        return defaultNote
-      end
-      local specLabel = state.specKey == ALL_SPECS_KEY and "All Specs" or Widgets.GetEntryLabel(GetPlayerSpecEntries, state.specKey)
-      return "Editing " .. Widgets.GetEntryLabel(configEntries, state.configKey) .. " - " .. specLabel .. "."
-    end,
-  })
+  }
 end
 
 local function CreateColorProxy(state, access, getBase, baseKeys)
@@ -348,8 +357,8 @@ end
 ConfigWindow:RegisterPage({
   key = "general",
   label = "General",
-  hint = "Which elements are shown, fade rules and text style.",
-  icon = "Interface\\Icons\\INV_Misc_Gear_01",
+  hint = "Choose what to show, when to fade it and how text looks.",
+  icon = "General",
   order = 10,
   build = function(page)
     local content = page.content
@@ -375,6 +384,12 @@ ConfigWindow:RegisterPage({
     })
 
     local textStyle = Widgets.CreateSettingsGrid(content, "Text Style", {
+      {
+        kind = "font",
+        label = "Global Font",
+        get = function() return Hud().fontFile end,
+        set = function(value) Hud().fontFile = value end,
+      },
       {
         kind = "toggle",
         label = "Font Shadow",
@@ -442,7 +457,7 @@ ConfigWindow:RegisterPage({
   key = "player",
   label = "Player",
   hint = "Player health and power text.",
-  icon = "Interface\\Icons\\INV_Misc_Head_Human_01",
+  icon = "Player",
   order = 20,
   build = function(page)
     local content = page.content
@@ -469,6 +484,7 @@ ConfigWindow:RegisterPage({
       colorCurve = "powerCurve",
     })
 
+    page.previewOverride = function() return access.Get(false) end
     local healthBody = Widgets.CreateStack(content, {
       CreateFormatGrid(content, "Health Format", "playerHealth", "health", true),
       CreateTextGrid(content, "Health Text", function() return Player().hpText end),
@@ -477,7 +493,7 @@ ConfigWindow:RegisterPage({
 
     local powerBody = Widgets.CreateStack(content, {
       CreateFormatGrid(content, "Power Format", "playerPower", "playerPower", false),
-      CreateOverrideSelectorGrid(content, "Edit Power Type", "Power Type", state, playerPowerConfigEntries, access, "Base settings for all power types."),
+      Widgets.CreateSettingsGrid(content, "Edit Power Type", OverrideEntries("Power Type", state, playerPowerConfigEntries, access)),
       CreateTextGrid(content, "Power Text", function()
         if access.IsDefault() then
           return Player().powerText
@@ -547,7 +563,7 @@ ConfigWindow:RegisterPage({
   key = "target",
   label = "Target",
   hint = "Target health and power text.",
-  icon = "Interface\\Icons\\Ability_Hunter_SniperShot",
+  icon = "Target",
   order = 30,
   build = function(page)
     local content = page.content
@@ -635,8 +651,8 @@ ConfigWindow:RegisterPage({
 ConfigWindow:RegisterPage({
   key = "secondary",
   label = "Secondary",
-  hint = "Combo points, holy power, chi, soul shards and fragments, arcane charges, essence, stagger.",
-  icon = "Interface\\Icons\\INV_Misc_Gem_Pearl_05",
+  hint = "Customize the resource display for your class and specialization.",
+  icon = "Secondary",
   order = 40,
   build = function(page)
     local content = page.content
@@ -647,21 +663,45 @@ ConfigWindow:RegisterPage({
       return GetProfile().secondary
     end
 
-    local access = CreateOverrideAccess(state, Secondary, "colorOverrides", "colorSpecOverrides", function()
-      local secondary = Secondary()
+    local function ColorOwner(create)
+      return ns.DB:GetSecondaryForClass(ComboClass(state), create)
+    end
+    local access = CreateOverrideAccess(state, ColorOwner, "colorOverrides", "colorSpecOverrides", function()
+      local secondary = ColorOwner()
       local override = ns.DB:NewSecondaryColorOverrideConfig()
       override.colorMode = secondary.colorMode
       override.fixedColor = ns.CopyColor(secondary.fixedColor)
       override.colorCurve = ns.DeepCopy(secondary.colorCurve)
+      override.useBreakpoints = secondary.useBreakpoints
+      override.pointBehavior = secondary.pointBehavior
+      if secondary.breakpoints then override.breakpoints = ns.DeepCopy(secondary.breakpoints) end
       return override
     end)
 
-    local colorProxy = CreateColorProxy(state, access, Secondary, {
-      colorMode = "colorMode",
-      fixedColor = "fixedColor",
-      colorCurve = "colorCurve",
-    })
-
+    local function Colors(edit)
+      local override = access.Get(edit)
+      if override then return override end
+      local owner = ColorOwner()
+      if state.specKey ~= ALL_SPECS_KEY then
+        local bySpec = owner.colorSpecOverrides[state.configKey]
+        local class = bySpec and bySpec[ns.DB:GetPlayerClassToken()]
+        if not ComboClass(state) and class and class.enabled then return class end
+        return owner.colorOverrides[state.configKey] or owner
+      end
+      return owner
+    end
+    page.previewOverride = function() return Colors(false) end
+    page.previewFillDefaults = function() return ColorOwner().graphics end
+    page.suggestedMax = function(token)
+      if token == "COMBO_POINTS" then
+        local _, class = UnitClass("player")
+        local otherClass = page.activeSectionKey == "style" and ComboClass(state) and state.specKey ~= class
+        local cap = not otherClass and ns.Addon.GetComboPointMax and ns.Addon:GetComboPointMax()
+        if cap then return cap end
+        return GetSecondarySuggestedMaxValue(token), true
+      end
+      return GetSecondarySuggestedMaxValue(token)
+    end
     -- General tab ----------------------------------------------------------
     local enableGrid = Widgets.CreateSettingsGrid(content, "Secondary Resource", {
       { kind = "toggle", label = "Show Secondary Resource", get = IsSecondaryEnabled, set = SetSecondaryEnabled },
@@ -670,6 +710,12 @@ ConfigWindow:RegisterPage({
         return IsSecondaryEnabled() and "" or "Enable the secondary resource to configure its display, color and text."
       end,
     })
+
+    local function CanShowUnspent()
+      local mode = Secondary().resourceMode
+      return Secondary().hideWhenInactive == true and select(2, UnitClass("player")) == "DRUID"
+        and (mode == "AUTO" or mode == "COMBO_POINTS")
+    end
 
     local displayGrid = Widgets.CreateSettingsGrid(content, "Display", {
       {
@@ -718,6 +764,13 @@ ConfigWindow:RegisterPage({
       },
       {
         kind = "toggle",
+        label = "Show Unspent Points Outside Cat Form",
+        shown = CanShowUnspent,
+        get = function() return Secondary().showUnspentComboPoints end,
+        set = function(checked) Secondary().showUnspentComboPoints = checked end,
+      },
+      {
+        kind = "toggle",
         label = "Show Label",
         get = function() return Secondary().showLabel end,
         set = function(checked) Secondary().showLabel = checked end,
@@ -725,6 +778,9 @@ ConfigWindow:RegisterPage({
     })
     displayGrid.shownFn = IsSecondaryEnabled
     displayGrid.hintText = function()
+      if CanShowUnspent() then
+        return "Enable Show Unspent Points to keep earned points visible in Bear Form and other forms until they run out. Cat Form is unchanged."
+      end
       if Secondary().valueMode == "ACTUAL" then
         return "Shows the real count. Position, size and background are on the Layout page."
       end
@@ -735,7 +791,7 @@ ConfigWindow:RegisterPage({
       displayGrid.hint:SetJustifyV("TOP")
     end
 
-    -- Graphics tab ---------------------------------------------------------
+    -- Style tab ---------------------------------------------------------
     local function Art()
       return Secondary().graphics
     end
@@ -771,7 +827,6 @@ ConfigWindow:RegisterPage({
         set = function(checked) Art()[key] = checked end,
       }
     end
-    local function HasFillColors() return Art().fillColorMode ~= "BASE" end
 
     local styleGrid = Widgets.CreateSettingsGrid(content, "Style", {
       {
@@ -780,7 +835,10 @@ ConfigWindow:RegisterPage({
         width = 190,
         entries = ns.SecondaryGraphics.STYLE_ENTRIES,
         get = function() return Art().style end,
-        set = function(value) Art().style = value end,
+        set = function(value)
+          Art().style = value
+          if not HasGraphics() and ns.Addon:IsSecondaryTestRunning() then ns.Addon:SetSecondaryTest(false) end
+        end,
       },
       {
         kind = "button",
@@ -788,15 +846,12 @@ ConfigWindow:RegisterPage({
         shown = HasGraphics,
         text = function() return ns.Addon:IsSecondaryTestRunning() and "Stop Test" or "Test Fill" end,
         onClick = function()
-          ns.Addon:SetSecondaryTest(not ns.Addon:IsSecondaryTestRunning())
-          page:Refresh()
+          local start = not ns.Addon:IsSecondaryTestRunning()
+          if start then ns.DB:GetConfigWindowState().previewCollapsed = false end
+          ns.Addon:SetSecondaryTest(start)
+          ConfigWindow:Refresh()
         end,
       },
-    }, {
-      hint = function()
-        return HasGraphics() and "Test Fill counts up and holds at full until you stop it or close this window."
-          or "Choose a style to draw a shape for each point instead of a number."
-      end,
     })
     local shapeGrid = Widgets.CreateSettingsGrid(content, "Shape", {
       ArtNumber("Size", "size", 8, 80, 1),
@@ -814,19 +869,6 @@ ConfigWindow:RegisterPage({
       ArtToggle("Show Number", "showNumber", function() return not StyleIs("PIPS") end),
       ArtColor("Empty Color", "emptyColor"),
     }, { shown = HasGraphics })
-    local fillGrid = Widgets.CreateSettingsGrid(content, "Color As It Fills", {
-      {
-        kind = "dropdown",
-        label = "Change Color",
-        width = 190,
-        entries = ns.SecondaryGraphics.FILL_COLOR_ENTRIES,
-        get = function() return Art().fillColorMode end,
-        set = function(value) Art().fillColorMode = value end,
-      },
-      ArtColor("First Point", "lowColor", HasFillColors),
-      ArtColor("Halfway", "midColor", HasFillColors),
-      ArtColor("Last Point", "highColor", HasFillColors),
-    }, { shown = HasGraphics })
     local fullGrid = Widgets.CreateSettingsGrid(content, "When Full", {
       ArtToggle("Flash When Full", "flashFull"),
       ArtColor("Flash Color", "flashColor", function() return Art().flashFull == true end),
@@ -835,28 +877,86 @@ ConfigWindow:RegisterPage({
       ArtColor("Full Color", "fullColor", function() return Art().recolorFull == true end),
     }, { shown = HasGraphics })
 
-    -- Color tab ------------------------------------------------------------
-    local colorBody = Widgets.CreateStack(content, {
-      CreateOverrideSelectorGrid(content, "Edit Type", "Resource", state, secondaryColorConfigEntries, access, "Base settings for all secondary resources."),
-      ColorOptions.CreateColorSection(content, "Color", {
+    -- Resource color ------------------------------------------------------------
+    local graphics = ns.SecondaryGraphics
+    local function ColorToken()
+      local token = state.configKey
+      if token == "DEFAULT" then token = Secondary().resourceMode end
+      if token == "AUTO" and ns.Addon.ResolveAutoResource then token = ns.Addon:ResolveAutoResource() end
+      return token
+    end
+    local function CanFill()
+      return HasGraphics() and ColorToken() ~= "STAGGER"
+    end
+    local function Mode()
+      if CanFill() and graphics.UsesBreakpoints(ColorOwner().graphics, Colors()) then return "BREAKPOINTS" end
+      return Colors().colorMode
+    end
+    local function Breakpoint(label, key)
+      return {
+        kind = "color", label = label,
+        shown = function() return Mode() == "BREAKPOINTS" end,
+        get = function() return (Colors().breakpoints or ColorOwner().graphics)[key] end,
+        set = function(color)
+          local colors = Colors(true)
+          if not colors.breakpoints then
+            local art = ColorOwner().graphics
+            colors.breakpoints = { lowColor = ns.CopyColor(art.lowColor), midColor = ns.CopyColor(art.midColor),
+              highColor = ns.CopyColor(art.highColor) }
+          end
+          colors.breakpoints[key] = ns.CopyColor(color)
+        end,
+      }
+    end
+    local function Modes()
+      local entries = {
         { key = "POWER", label = "Power Color" },
         { key = "FIXED", label = "Fixed Color" },
         { key = "CURVE", label = "Color Curve" },
-      }, function() return colorProxy end, "colorMode", "fixedColor", "colorCurve"),
-    })
+      }
+      if CanFill() then entries[#entries + 1] = { key = "BREAKPOINTS", label = "Fixed Breakpoints" } end
+      return entries
+    end
+    local colorBody = ColorOptions.CreateColorSection(content, "Color", Modes, Colors, "colorMode", "fixedColor", "colorCurve",
+      OverrideEntries("Resource", state, secondaryColorConfigEntries, access), {
+        getMode = Mode,
+        setMode = function(value)
+          local colors = Colors(true)
+          if CanFill() then colors.useBreakpoints = value == "BREAKPOINTS" end
+          if value ~= "BREAKPOINTS" then colors.colorMode = value end
+        end,
+        entries = {
+          {
+            kind = "dropdown", label = "Change Color", width = 190,
+            entries = graphics.FILL_COLOR_ENTRIES,
+            shown = function() return CanFill() and (Mode() == "CURVE" or Mode() == "BREAKPOINTS") end,
+            get = function() return graphics.PointBehavior(ColorOwner().graphics, Colors()) end,
+            set = function(value) Colors(true).pointBehavior = value end,
+          },
+          Breakpoint("First Point", "lowColor"), Breakpoint("Halfway", "midColor"), Breakpoint("Last Point", "highColor"),
+        },
+        getCap = function()
+          if ColorToken() == "COMBO_POINTS" then return page.suggestedMax("COMBO_POINTS") end
+        end,
+      })
 
-    -- Text tab -------------------------------------------------------------
+    -- Text styles -------------------------------------------------------------
     local labelGrid = CreateTextGrid(content, "Label Text", function() return Secondary().labelStyle end)
     labelGrid.shownFn = function()
       return Secondary().showLabel == true
     end
     local valueGrid = CreateTextGrid(content, "Value Text", function() return Secondary().valueStyle end)
+    valueGrid.shownFn = function()
+      local style = ns.SecondaryGraphics.GetStyle(Art())
+      return not style or style.number == true or Art().showNumber == true
+    end
 
     page.sections = {
       { key = "general", label = "General", body = Widgets.CreateStack(content, { enableGrid, displayGrid }) },
-      { key = "graphics", label = "Graphics", enabled = IsSecondaryEnabled, body = Widgets.CreateStack(content, { styleGrid, shapeGrid, fillGrid, fullGrid }) },
-      { key = "color", label = "Color", enabled = IsSecondaryEnabled, body = colorBody },
-      { key = "text", label = "Text", enabled = IsSecondaryEnabled, body = Widgets.CreateStack(content, { labelGrid, valueGrid }) },
+      { key = "style", label = "Style", enabled = IsSecondaryEnabled,
+        body = Widgets.CreateStack(content, {
+          styleGrid, shapeGrid, labelGrid, valueGrid, colorBody, fullGrid,
+        }) },
     }
   end,
 })

@@ -13,32 +13,37 @@ Theme.backdrop = {
 
 Theme.colors = {
   transparent = { 0.000, 0.000, 0.000, 0.00 },
-  canvas = { 0.035, 0.064, 0.084, 0.99 },
-  canvasAlt = { 0.047, 0.086, 0.112, 0.99 },
-  control = { 0.018, 0.038, 0.054, 1.00 },
-  surface = { 0.064, 0.116, 0.150, 0.98 },
-  surfaceRaised = { 0.082, 0.150, 0.190, 0.99 },
-  surfaceHover = { 0.070, 0.190, 0.245, 1.00 },
-  surfacePressed = { 0.035, 0.230, 0.340, 1.00 },
-  rowOdd = { 0.045, 0.082, 0.105, 0.92 },
-  rowEven = { 0.055, 0.105, 0.135, 0.92 },
-  accentSoft = { 0.025, 0.210, 0.315, 0.96 },
-  accent = { 0.035, 0.610, 0.875, 1.00 },
-  accentBright = { 0.210, 0.790, 1.000, 1.00 },
-  border = { 0.140, 0.240, 0.300, 1.00 },
-  borderStrong = { 0.120, 0.360, 0.460, 1.00 },
-  borderFocus = { 0.075, 0.610, 0.830, 1.00 },
-  text = { 0.925, 0.955, 0.975, 1.00 },
-  textSecondary = { 0.725, 0.790, 0.835, 1.00 },
-  textMuted = { 0.500, 0.590, 0.660, 1.00 },
-  textAccent = { 0.250, 0.740, 0.950, 1.00 },
-  groupAccent = { 0.250, 0.740, 0.950, 1.00 },
-  navigation = { 0.340, 0.860, 0.560, 1.00 },
-  success = { 0.025, 0.360, 0.310, 1.00 },
-  successBorder = { 0.070, 0.760, 0.640, 1.00 },
+  canvas = { 0.050, 0.068, 0.085, 0.99 },
+  canvasAlt = { 0.039, 0.053, 0.068, 0.99 },
+  control = { 0.075, 0.108, 0.135, 0.95 },
+  surface = { 0.068, 0.090, 0.110, 0.98 },
+  surfaceRaised = { 0.088, 0.115, 0.138, 0.99 },
+  surfaceHover = { 0.105, 0.140, 0.165, 1.00 },
+  surfacePressed = { 0.045, 0.210, 0.170, 1.00 },
+  rowOdd = { 0.060, 0.080, 0.098, 0.96 },
+  rowEven = { 0.074, 0.097, 0.117, 0.96 },
+  accentSoft = { 0.028, 0.200, 0.155, 0.96 },
+  accent = { 0.047, 0.824, 0.616, 1.00 },
+  accentBright = { 0.330, 0.930, 0.760, 1.00 },
+  border = { 0.150, 0.185, 0.210, 1.00 },
+  borderStrong = { 0.205, 0.250, 0.280, 1.00 },
+  borderFocus = { 0.047, 0.700, 0.525, 1.00 },
+  text = { 0.950, 0.960, 0.970, 1.00 },
+  textSecondary = { 0.760, 0.790, 0.810, 1.00 },
+  textMuted = { 0.520, 0.560, 0.590, 1.00 },
+  textAccent = { 0.180, 0.860, 0.660, 1.00 },
+  groupAccent = { 0.180, 0.860, 0.660, 1.00 },
+  navigation = { 0.560, 0.600, 0.630, 1.00 },
+  success = { 0.028, 0.200, 0.155, 1.00 },
+  successBorder = { 0.047, 0.824, 0.616, 1.00 },
   danger = { 0.310, 0.055, 0.070, 0.92 },
-  dangerBorder = { 0.760, 0.180, 0.200, 1.00 },
+  dangerBorder = { 0.880, 0.345, 0.370, 1.00 },
+  toggleTrackOff = { 0.180, 0.215, 0.240, 1.00 },
+  toggleKnobOff = { 0.620, 0.650, 0.670, 1.00 },
+  toggleKnobOn = { 1.000, 1.000, 1.000, 1.00 },
 }
+
+Theme.media = "Interface\\AddOns\\PopUnitText\\Media\\Ui"
 
 -- Typography and layout tokens mirror the PopAuras editor so both addons share
 -- one visual language. Only the options window uses these; HUD text keeps the
@@ -55,31 +60,33 @@ Theme.typography = {
   controlEmphasis = { size = 14, outline = "" },
   sectionTitle = { size = 17, outline = "" },
   panelTitle = { size = 24, outline = "" },
-  windowTitle = { size = 22, outline = "" },
-  brand = { size = 14, outline = "" },
+  windowTitle = { size = 20, outline = "" },
+  brand = { size = 10, outline = "" },
   glyph = { size = 15, outline = "OUTLINE" },
   mono = { size = 12, outline = "" },
 }
 
 Theme.layout = {
-  panelPadding = 28,
-  sidebarWidth = 240,
-  headerHeight = 70,
-  navButtonHeight = 36,
-  navButtonStep = 40,
+  panelPadding = 18,
+  sidebarWidth = 188,
+  headerHeight = 60,
+  navButtonHeight = 34,
+  navButtonStep = 34,
+  minWidth = 820, minHeight = 500,
+  maxWidth = 1700, maxHeight = 1050,
   primaryTabHeight = 34,
   controlHeight = 26,
-  sectionHeaderHeight = 30,
-  sectionGap = 18,
-  gridHeaderHeight = 34,
-  gridRowHeight = 50,
-  gridCellHeight = 48,
-  gridCellGap = 2,
-  gridInset = 14,
+  sectionHeaderHeight = 24,
+  sectionGap = 10,
+  gridHeaderHeight = 26,
+  gridRowHeight = 40,
+  gridCellHeight = 40,
+  gridCellGap = 0,
+  gridInset = 10,
   dropdownWidth = 170,
   inputWidth = 90,
   sliderWidth = 130,
-  scrollBarInset = 26,
+  scrollBarInset = 16,
   wheelStep = 42,
 }
 
@@ -151,7 +158,7 @@ local buttonStyles = {
     normal = { "transparent", "transparent" },
     hover = { "surface", "transparent" },
     pressed = { "surfaceHover", "transparent" },
-    active = { "surface", "border" },
+    active = { "accentSoft", "transparent" },
     text = "textMuted",
     hoverText = "text",
     activeText = "text",
@@ -319,7 +326,7 @@ function Theme.ApplyButtonState(button, state)
     button._sutNavigationLine:SetShown(button._sutNavigationActive == true)
   end
   if button.Icon then
-    local iconColor = active and "navigation" or ((state == "hover" or state == "pressed") and "text" or "textSecondary")
+    local iconColor = active and "accentBright" or ((state == "hover" or state == "pressed") and "text" or button._sutIconColor or "textSecondary")
     Theme.SetTexture(button.Icon, iconColor)
   end
 end
@@ -368,11 +375,11 @@ function Theme.StyleNavigationButton(button, active)
   end
   button._sutNavigationActive = active == true
   if not button._sutNavigationLine then
-    button._sutNavigationLine = Theme.CreateAccentLine(button, 3, "navigation")
+    button._sutNavigationLine = Theme.CreateAccentLine(button, 2, "accent")
     button._sutNavigationLine:ClearAllPoints()
-    button._sutNavigationLine:SetPoint("TOPLEFT", 4, -5)
-    button._sutNavigationLine:SetPoint("BOTTOMLEFT", 4, 5)
-    button._sutNavigationLine:SetWidth(3)
+    button._sutNavigationLine:SetPoint("TOPLEFT")
+    button._sutNavigationLine:SetPoint("BOTTOMLEFT")
+    button._sutNavigationLine:SetWidth(2)
   end
   Theme.StyleButton(button, "navigation")
 end
@@ -398,110 +405,59 @@ function Theme.StyleEditBox(input)
   end)
 end
 
-function Theme.StyleCheckbox(check)
-  if not check then
-    return
-  end
-  check:SetNormalTexture(WHITE_TEXTURE)
-  check:SetPushedTexture(WHITE_TEXTURE)
-  check:SetHighlightTexture(WHITE_TEXTURE, "ADD")
-  check:SetCheckedTexture(WHITE_TEXTURE)
-  check:SetDisabledCheckedTexture(WHITE_TEXTURE)
-
-  local normal = check:GetNormalTexture()
-  normal:ClearAllPoints()
-  normal:SetPoint("CENTER")
-  normal:SetSize(18, 18)
-  Theme.SetTexture(normal, "surfaceRaised")
-
-  local pushed = check:GetPushedTexture()
-  pushed:ClearAllPoints()
-  pushed:SetPoint("CENTER")
-  pushed:SetSize(18, 18)
-  Theme.SetTexture(pushed, "surfacePressed")
-
-  local highlight = check:GetHighlightTexture()
-  highlight:ClearAllPoints()
-  highlight:SetPoint("CENTER")
-  highlight:SetSize(18, 18)
-  local accent = Theme.GetColor("accent")
-  highlight:SetVertexColor(accent[1], accent[2], accent[3], 0.24)
-
-  local checked = check:GetCheckedTexture()
-  checked:ClearAllPoints()
-  checked:SetPoint("CENTER")
-  checked:SetSize(10, 10)
-  Theme.SetTexture(checked, "accentBright")
-
-  local disabledChecked = check:GetDisabledCheckedTexture()
-  disabledChecked:ClearAllPoints()
-  disabledChecked:SetPoint("CENTER")
-  disabledChecked:SetSize(10, 10)
-  Theme.SetTexture(disabledChecked, "textMuted")
-  Theme.SetText(check.Text, "textSecondary")
+local function PaintToggle(check)
+  local checked = check:GetChecked()
+  local hover = check._sutHovered
+  Theme.SetTexture(check._sutTrack, checked and (hover and "accentBright" or "accent")
+    or (hover and "borderStrong" or "toggleTrackOff"))
+  Theme.SetTexture(check._sutToggleKnob, checked and "toggleKnobOn" or "toggleKnobOff")
+  check:SetAlpha(check:IsEnabled() and 1 or 0.4)
 end
 
-local function PositionToggleKnob(check, offsetX)
-  check._sutToggleKnob:ClearAllPoints()
-  check._sutToggleKnob:SetPoint("CENTER", check, "CENTER", offsetX, 0)
-  check._sutToggleX = offsetX
+local function PositionKnob(check, x)
+  local knob = check._sutToggleKnob
+  knob:ClearAllPoints()
+  knob:SetPoint("CENTER", check._sutTrack, "CENTER", x, 0)
 end
 
 function Theme.UpdateToggle(check, animate)
-  if not check or not check._sutToggleKnob then
-    return
-  end
-  local checked = check:GetChecked() and true or false
-  local targetX = checked and 10 or -10
-  SetFlatBoxColors(check, checked and "accentSoft" or "surfaceRaised", checked and "accent" or "border")
-  Theme.SetTexture(check._sutToggleKnob, checked and "accentBright" or "textSecondary")
-
-  local currentX = tonumber(check._sutToggleX)
-  if animate and currentX and math.abs(targetX - currentX) > 0.1 then
-    local startX = currentX
-    local elapsedTotal = 0
-    check:SetScript("OnUpdate", function(self, elapsed)
-      elapsedTotal = elapsedTotal + (tonumber(elapsed) or 0)
-      local progress = math.min(1, elapsedTotal / 0.12)
-      local eased = 1 - ((1 - progress) * (1 - progress))
-      PositionToggleKnob(self, startX + ((targetX - startX) * eased))
-      if progress >= 1 then
-        self:SetScript("OnUpdate", nil)
-      end
-    end)
+  PaintToggle(check)
+  local x = check:GetChecked() and 9 or -9
+  local slide = check._sutSlide
+  if slide then slide:Stop() end
+  if animate and slide then
+    -- Settings refresh synchronously inside OnClick, before the click hook.
+    PositionKnob(check, -x)
+    check._sutTranslation:SetOffset(2 * x, 0)
+    slide:Play()
   else
-    check:SetScript("OnUpdate", nil)
-    PositionToggleKnob(check, targetX)
+    PositionKnob(check, x)
   end
 end
 
 function Theme.StyleToggle(check)
-  if not check then
-    return
-  end
-  HideTextureRegions(check)
-  EnsureFlatBox(check)
-  if not check._sutToggleKnob then
-    check._sutToggleKnob = check:CreateTexture(nil, "OVERLAY")
-    check._sutToggleKnob:SetTexture(WHITE_TEXTURE)
-    check._sutToggleKnob:SetSize(14, 14)
-  end
-  if not check._sutToggleHooks then
-    check._sutToggleHooks = true
-    check:HookScript("OnClick", function(self)
-      Theme.UpdateToggle(self, true)
-    end)
-    check:HookScript("OnShow", function(self)
-      Theme.UpdateToggle(self)
-    end)
-    check:HookScript("OnEnter", function(self)
-      local checked = self:GetChecked() and true or false
-      SetFlatBoxColors(self, checked and "accentSoft" or "surfaceHover", checked and "accentBright" or "borderFocus")
-    end)
-    check:HookScript("OnLeave", function(self)
-      Theme.UpdateToggle(self)
-    end)
-  end
+  check._sutTrack = check:CreateTexture(nil, "ARTWORK")
+  check._sutTrack:SetTexture(Theme.media .. "Pill")
+  check._sutTrack:SetSize(38, 20)
+  check._sutTrack:SetPoint("CENTER")
+  local knob = check:CreateTexture(nil, "OVERLAY")
+  check._sutToggleKnob = knob
+  knob:SetTexture(Theme.media .. "Knob")
+  knob:SetSize(14, 14)
+  local slide = knob:CreateAnimationGroup()
+  local move = slide:CreateAnimation("Translation")
+  move:SetDuration(0.09)
+  move:SetSmoothing("OUT")
+  slide:SetScript("OnFinished", function()
+    PositionKnob(check, check:GetChecked() and 9 or -9)
+  end)
+  check._sutSlide, check._sutTranslation = slide, move
+  check:HookScript("OnClick", function(self) Theme.UpdateToggle(self, true) end)
+  check:HookScript("OnShow", function(self) Theme.UpdateToggle(self) end)
+  check:HookScript("OnEnter", function(self) self._sutHovered = true; PaintToggle(self) end)
+  check:HookScript("OnLeave", function(self) self._sutHovered = false; PaintToggle(self) end)
+  check:HookScript("OnEnable", PaintToggle)
+  check:HookScript("OnDisable", PaintToggle)
   Theme.UpdateToggle(check)
 end
 
@@ -596,7 +552,7 @@ end
 local function ApplyDropdownState(dropdown, hovered)
   SetFlatBoxColors(dropdown, hovered and "surfaceRaised" or "control", hovered and "borderFocus" or "border")
   Theme.SetText(dropdown.Text, hovered and "text" or "textSecondary")
-  Theme.SetText(dropdown._sutArrow, hovered and "accentBright" or "textAccent")
+  Theme.SetTexture(dropdown._sutArrow, hovered and "accentBright" or "textMuted")
 end
 
 function Theme.StyleDropdown(dropdown)
@@ -616,10 +572,10 @@ function Theme.StyleDropdown(dropdown)
     HideButtonStateTexture(button, "HighlightTexture", "GetHighlightTexture")
   end
   if not dropdown._sutArrow then
-    dropdown._sutArrow = dropdown:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    Theme.ApplyTypography(dropdown._sutArrow, "caption")
-    dropdown._sutArrow:SetPoint("RIGHT", dropdown, "RIGHT", -23, 1)
-    dropdown._sutArrow:SetText("v")
+    dropdown._sutArrow = dropdown:CreateTexture(nil, "OVERLAY")
+    dropdown._sutArrow:SetTexture(Theme.media .. "Chevron")
+    dropdown._sutArrow:SetSize(10, 10)
+    dropdown._sutArrow:SetPoint("RIGHT", dropdown, "RIGHT", -24, 1)
   end
   if dropdown.Text then
     Theme.ApplyTypography(dropdown.Text, "control")
@@ -643,29 +599,20 @@ function Theme.StyleDropdown(dropdown)
   end
 end
 
-local function StyleScrollButton(button, label)
+local function StyleScrollButton(button, up)
   if not button then
     return
   end
   HideTextureRegions(button)
   button:SetSize(14, 14)
-  button:SetNormalTexture(WHITE_TEXTURE)
-  button:SetPushedTexture(WHITE_TEXTURE)
-  button:SetHighlightTexture(WHITE_TEXTURE, "ADD")
-  button:GetNormalTexture():SetAlpha(1)
-  button:GetPushedTexture():SetAlpha(1)
-  Theme.SetTexture(button:GetNormalTexture(), "surfaceRaised")
-  Theme.SetTexture(button:GetPushedTexture(), "surfacePressed")
-  local highlight = button:GetHighlightTexture()
-  highlight:SetAlpha(1)
-  local accent = Theme.GetColor("accent")
-  highlight:SetVertexColor(accent[1], accent[2], accent[3], 0.28)
-  if not button._sutScrollLabel then
-    button._sutScrollLabel = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    Theme.ApplyTypography(button._sutScrollLabel, "micro")
-    button._sutScrollLabel:SetPoint("CENTER")
-    button._sutScrollLabel:SetText(label)
-    Theme.SetText(button._sutScrollLabel, "textAccent")
+  if not button._sutChevron then
+    local arrow = button:CreateTexture(nil, "OVERLAY")
+    arrow:SetTexture(Theme.media .. "Chevron")
+    arrow:SetSize(10, 10)
+    arrow:SetPoint("CENTER")
+    if up then arrow:SetTexCoord(0, 1, 1, 0) end
+    Theme.SetTexture(arrow, "textMuted")
+    button._sutChevron = arrow
   end
 end
 
@@ -704,9 +651,9 @@ function Theme.StyleScrollFrame(scrollFrame)
   local thumb = scrollBar.GetThumbTexture and scrollBar:GetThumbTexture() or scrollBar.ThumbTexture
   if thumb then
     thumb:SetTexture(WHITE_TEXTURE)
-    thumb:SetWidth(6)
-    Theme.SetTexture(thumb, "accent")
+    thumb:SetWidth(4)
+    Theme.SetTexture(thumb, "textMuted")
   end
-  StyleScrollButton(scrollBar.ScrollUpButton or scrollBar.UpButton, "^")
-  StyleScrollButton(scrollBar.ScrollDownButton or scrollBar.DownButton, "v")
+  StyleScrollButton(scrollBar.ScrollUpButton or scrollBar.UpButton, true)
+  StyleScrollButton(scrollBar.ScrollDownButton or scrollBar.DownButton, false)
 end

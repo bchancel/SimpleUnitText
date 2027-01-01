@@ -91,6 +91,9 @@ function Anchors.SaveToScreenCenter(frame, anchor)
   anchor.relativeTo = "UIParent"
   anchor.customRelativeTo = ""
   anchor.relativePoint = "CENTER"
-  anchor.x = math.floor((centerX - uiCenterX) + 0.5)
-  anchor.y = math.floor((centerY - uiCenterY) + 0.5)
+  -- GetCenter uses each frame's own units. SetPoint offsets use the
+  -- anchored frame's units, including the independent editor zoom.
+  local ratio = UIParent:GetEffectiveScale() / frame:GetEffectiveScale()
+  anchor.x = math.floor((centerX - uiCenterX * ratio) + 0.5)
+  anchor.y = math.floor((centerY - uiCenterY * ratio) + 0.5)
 end

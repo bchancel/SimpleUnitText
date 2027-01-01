@@ -1,5 +1,28 @@
 # Changelog
 
+## v12.2.3
+
+### Settings and HUD layout
+
+- Redesigned the settings window to match PopAuras and PopLoot, with new icons, switches, sliders and more compact rows.
+- Resize the window or adjust UI Scale without changing the size of your HUD.
+- Arrange HUD adds a grid, snapping controls and the option to save or cancel your changes.
+- Click Layout on a display page to jump straight to that element's anchors and offsets.
+
+### Fonts and previews
+
+- Set a global font under General > Style. Each text section can follow that default or use its own font.
+- Search fonts, including those registered with LibSharedMedia, and hover to preview them. Unavailable fonts fall back to the WoW font without losing your selection.
+- Expand or collapse the preview and compare colors and fills at 20%, 60% and 100%.
+
+### Secondary resources
+
+- Graphics, text and colors now share the Style tab. Test Fill animates the preview and HUD together.
+- Choose Color Curve or Fixed Breakpoints, then choose All Points Together or Each Point Its Own. Existing fill colors carry over.
+- Combo point curves show whole points along the gradient and the point equivalent of each stop.
+- Added All Druid and All Rogue color overrides. Individual specs take priority over class settings, followed by All Specs and Default.
+- Druids can show unspent combo points outside Cat Form and hide them when empty.
+
 ## v12.2.2
 
 - SimpleUnitText is now officially PopUnitText. Your settings carry over the first time you log in on each character.

@@ -1,4 +1,4 @@
-"""Draws the secondary resource artwork (Media/*.tga). Needs Pillow and numpy.
+"""Draws the secondary resource and editor artwork (Media/*.tga). Needs Pillow and numpy.
 
 Run from the repository root: python tools/make_media.py [preview.png]
 Fill textures are greyscale because the addon tints them; Frame textures hold
@@ -131,6 +131,41 @@ def preview(path):
     sheet.convert("RGB").save(path)
 
 
+def editor_art():
+    """White alpha masks, tinted by the editor theme."""
+    x, y = grid(64, 64)
+    radius = np.hypot(x - 32, y - 32)
+    save("UiKnob", 64, 64, 1, cover(radius - 31.5))
+    save("UiRing", 64, 64, 1, cover(abs(radius - 29) - 2))
+    x, y = grid(128, 64)
+    save("UiPill", 128, 64, 1, cover(np.hypot(np.maximum(abs(x - 64) - 32, 0), y - 32) - 31.5))
+
+    # Draw on a 16-unit grid, with a consistent stroke across the navigation.
+    def icon(name, lines=(), circles=(), boxes=()):
+        mask = Image.new("L", (32 * SS, 32 * SS))
+        draw = ImageDraw.Draw(mask)
+        for shape, paths in [(draw.line, lines), (draw.ellipse, circles), (draw.rectangle, boxes)]:
+            for path in paths:
+                shape([v * 2 * SS for v in path], width=3 * SS, **(
+                    {"fill": 255} if shape == draw.line else {"outline": 255}))
+        save("Ui" + name, 32, 32, 1, np.asarray(mask) / 255)
+
+    icon("General", [(1, 5, 5, 5), (9, 5, 15, 5), (1, 11, 8, 11), (12, 11, 15, 11)],
+         [(5, 3, 9, 7), (8, 9, 12, 13)])
+    icon("Layout", [(6, 2, 6, 14), (6, 8, 14, 8)], boxes=[(1, 2, 15, 14)])
+    icon("Player", [(2, 15, 2, 12, 5, 10, 11, 10, 14, 12, 14, 15)], [(5, 1, 11, 7)])
+    icon("Target", [(8, 0, 8, 5), (8, 11, 8, 16), (0, 8, 5, 8), (11, 8, 16, 8)], [(2, 2, 14, 14)])
+    icon("Secondary", [(1, 8, 4, 5, 7, 8, 4, 11, 1, 8), (9, 8, 12, 5, 15, 8, 12, 11, 9, 8)])
+    icon("Profiles", [(2, 8, 8, 11, 14, 8), (2, 11, 8, 14, 14, 11), (1, 5, 8, 2, 15, 5, 8, 8, 1, 5)])
+    icon("Transfer", [(4, 2, 4, 13), (1, 10, 4, 13, 7, 10), (12, 14, 12, 3), (9, 6, 12, 3, 15, 6)])
+    icon("Minus", [(2, 8, 14, 8)])
+    icon("Plus", [(2, 8, 14, 8), (8, 2, 8, 14)])
+    icon("Grip", [(4, 14, 14, 4), (10, 14, 14, 10)])
+    icon("Chevron", [(2, 5, 8, 11, 14, 5)])
+    icon("Close", [(2, 2, 14, 14), (2, 14, 14, 2)])
+
+
 main()
+editor_art()
 if len(sys.argv) > 1:
     preview(sys.argv[1])

@@ -12,8 +12,13 @@ local ElementFrames = {}
 ns.ElementFrames = ElementFrames
 
 local WHITE_TEXTURE = "Interface\\Buttons\\WHITE8x8"
-local OUTLINE_COLOR = { 0.34, 0.86, 0.56 }
+local Theme = ns.ui.Theme
+local OUTLINE_COLOR = Theme.GetColor("accentBright")
 local SNAP_COLOR = { 1.00, 0.82, 0.25 }
+local shortLabels = {
+  playerHealth = "HP", playerPower = "Power", playerAbsorb = "Shield",
+  targetHealth = "T HP", targetPower = "T Pow", targetName = "Name", secondary = "Res",
+}
 local DRAG_POLL_INTERVAL = 0.05
 
 -- Scales every element window; also the parent that visibility rules fade.
@@ -39,6 +44,8 @@ local function CreatePlacementOutline(frame, labelText)
 
   outline.label = outline:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   outline.label:SetPoint("BOTTOMLEFT", outline, "TOPLEFT", 1, 2)
+  Theme.ApplyTypography(outline.label, "caption")
+  outline.label:SetWordWrap(false)
   outline.label:SetText(labelText)
   outline:Hide()
   return outline
@@ -46,10 +53,15 @@ end
 
 local function SetOutlineColor(outline, color, strong)
   if outline.SetBackdropColor then
-    outline:SetBackdropColor(color[1], color[2], color[3], strong and 0.16 or 0.06)
-    outline:SetBackdropBorderColor(color[1], color[2], color[3], strong and 1 or 0.55)
+    if outline.arranging then
+      local bg = Theme.GetColor(strong and "accentSoft" or "canvasAlt")
+      outline:SetBackdropColor(bg[1], bg[2], bg[3], 0.96)
+    else
+      outline:SetBackdropColor(color[1], color[2], color[3], strong and 0.16 or 0.06)
+    end
+    outline:SetBackdropBorderColor(color[1], color[2], color[3], (strong or outline.arranging) and 1 or 0.55)
   end
-  outline.label:SetTextColor(color[1], color[2], color[3], strong and 1 or 0.85)
+  Theme.SetText(outline.label, outline.arranging and not strong and "text" or color)
 end
 
 for _, definition in ipairs(Layout.ELEMENTS) do
@@ -202,7 +214,7 @@ local OnDragStart, OnDragStop
 function ElementFrames.ApplyLayout(profile, options, shownByKey)
   options = options or {}
   editing = options.editing == true
-  local unlocked = profile.hud.locked ~= true
+  local unlocked = editing or profile.hud.locked ~= true
 
   holder:SetScale(ns.Clamp(profile.hud.scale or 1, 0.5, 2))
   Layout.RepairCycles(profile)
@@ -230,7 +242,18 @@ function ElementFrames.ApplyLayout(profile, options, shownByKey)
       background = math.max(background, 0.18)
     end
     frame.bg:SetColorTexture(0, 0, 0, background)
-    SetOutlineColor(frame.outline, OUTLINE_COLOR, false)
+    local outline = frame.outline
+    outline.arranging = options.arranging
+    outline.label:SetText(options.arranging and width < 74 and shortLabels[key] or definition.label)
+    outline.label:ClearAllPoints()
+    if options.arranging then
+      outline.label:SetPoint("CENTER")
+      outline.label:SetWidth(math.max(1, width - 4))
+    else
+      outline.label:SetWidth(0)
+      outline.label:SetPoint("BOTTOMLEFT", outline, "TOPLEFT", 1, 2)
+    end
+    SetOutlineColor(outline, OUTLINE_COLOR, false)
     frame.outline:SetShown(editing and shown)
 
     if unlocked and shown then
@@ -345,7 +368,7 @@ function OnDragStart(frame)
     return
   end
   local profile = ns.DB:GetActiveProfile()
-  if profile.hud.locked == true then
+  if profile.hud.locked == true and not editing then
     return
   end
 

@@ -90,14 +90,30 @@ function Widgets.CreateInput(parent, width, height)
   return input
 end
 
--- onClick is installed before styling so the theme's animation hooks survive.
+function Widgets.AddTooltip(button, title)
+  button:HookScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:SetText(title)
+    GameTooltip:Show()
+  end)
+  button:HookScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+function Widgets.CreateIconButton(parent, icon, title, size, onClick, danger)
+  local button = Widgets.CreateButton(parent, "", size, size, onClick, danger and "ghostDanger" or "ghost")
+  button.Icon = button:CreateTexture(nil, "ARTWORK")
+  button.Icon:SetTexture(Theme.media .. icon)
+  button.Icon:SetPoint("CENTER")
+  button.Icon:SetSize(16, 16)
+  button._sutIconColor = danger and "dangerBorder" or "textSecondary"
+  Theme.ApplyButtonState(button, "normal")
+  Widgets.AddTooltip(button, title)
+  return button
+end
+
 function Widgets.CreateToggle(parent, onClick)
-  local toggle = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-  toggle:SetSize(42, 22)
-  if toggle.Text then
-    toggle.Text:SetText("")
-    toggle.Text:Hide()
-  end
+  local toggle = CreateFrame("CheckButton", nil, parent)
+  toggle:SetSize(42, 28)
   if onClick then
     toggle:SetScript("OnClick", onClick)
   end
@@ -139,7 +155,7 @@ function Widgets.CreateDropdown(parent, width, entries, getter, setter)
   return dropdown
 end
 
--- Flat slider: green fill, cyan thumb (PopAuras compact slider).
+-- Compact slider with a round thumb.
 function Widgets.CreateCompactSlider(parent, minimum, maximum, step)
   local slider = CreateFrame("Slider", nil, parent)
   slider:SetOrientation("HORIZONTAL")
@@ -162,12 +178,12 @@ function Widgets.CreateCompactSlider(parent, minimum, maximum, step)
   slider.fill:SetTexture(WHITE_TEXTURE)
   slider.fill:SetPoint("LEFT", slider.track, "LEFT")
   slider.fill:SetHeight(4)
-  Theme.SetTexture(slider.fill, "navigation")
+  Theme.SetTexture(slider.fill, "accent")
 
   slider.thumb = slider:CreateTexture(nil, "OVERLAY")
-  slider.thumb:SetTexture(WHITE_TEXTURE)
-  slider.thumb:SetSize(10, 18)
-  Theme.SetTexture(slider.thumb, "accentBright")
+  slider.thumb:SetTexture(Theme.media .. "Knob")
+  slider.thumb:SetSize(14, 14)
+  Theme.SetTexture(slider.thumb, "toggleKnobOn")
   slider:SetThumbTexture(slider.thumb)
 
   slider:HookScript("OnValueChanged", function(self)
@@ -440,6 +456,12 @@ function builders.dropdown(grid, entry)
   end
 end
 
+function builders.font(grid, entry)
+  entry.control = Widgets.CreateFontPicker(grid, entry.def)
+  entry.controlWidth = 220
+  entry.refresh = function() entry.control:RefreshFont() end
+end
+
 function builders.input(grid, entry)
   local input = Widgets.CreateInput(grid, entry.def.width or Layout.inputWidth)
   SetupCommitInput(entry, input)
@@ -485,7 +507,8 @@ function builders.range(grid, entry)
     if def.set then
       def.set(text)
     end
-    -- Live HUD preview while dragging; the options window refreshes on release.
+    -- Repaint only the preview while dragging so controls keep focus.
+    ns.ui.ConfigWindow.frame.editor.preview:Refresh()
     if ns.RefreshAddon then
       ns.RefreshAddon()
     end
@@ -622,6 +645,25 @@ local function PlaceEntry(entry, x, y, width)
 
   local inset = Layout.gridInset
   local control = entry.control
+  -- Reserve space for two lines of label at the smallest window size.
+  local available = width - inset * 3 - 94
+  if entry.slider then
+    entry.controlWidth = math.min(Layout.sliderWidth + 66, available)
+    control:SetWidth(entry.controlWidth)
+    entry.slider:SetWidth(entry.controlWidth - 66)
+  elseif entry.def.kind == "dropdown" then
+    local requested = entry.def.width or Layout.dropdownWidth
+    local menuWidth = math.min(requested, available - 34)
+    if entry.menuWidth ~= menuWidth then
+      UIDropDownMenu_SetWidth(control, menuWidth)
+      entry.menuWidth = menuWidth
+    end
+    entry.controlWidth = menuWidth + 34
+  elseif entry.def.kind == "input" or entry.def.kind == "info" or entry.def.kind == "font" then
+    entry.naturalWidth = entry.naturalWidth or entry.controlWidth
+    entry.controlWidth = math.min(entry.naturalWidth, available)
+    control:SetWidth(entry.controlWidth)
+  end
   control:ClearAllPoints()
   if entry.alignLeft then
     control:SetPoint("LEFT", cell, "LEFT", inset, 0)
@@ -640,6 +682,7 @@ end
 
 local function HideEntry(entry)
   entry.cell:Hide()
+  entry.divider:Hide()
   entry.control:Hide()
   if entry.label then
     entry.label:Hide()
@@ -651,7 +694,7 @@ function Widgets.CreateSettingsGrid(parent, title, definitions, options)
   local grid = CreateFrame("Frame", nil, parent)
   grid:SetHeight(1)
   grid.entries = {}
-  grid.columns = options.columns or 2
+  grid.columns = options.columns
   grid.shownFn = options.shown
 
   if title then
@@ -674,11 +717,14 @@ function Widgets.CreateSettingsGrid(parent, title, definitions, options)
     local entry = { def = def, grid = self }
     entry.cell = self:CreateTexture(nil, "BACKGROUND", nil, -2)
     entry.cell:SetTexture(WHITE_TEXTURE)
-    Theme.SetTexture(entry.cell, "canvasAlt")
+    entry.divider = Theme.CreateAccentLine(self, Layout.gridCellHeight - 16, "border")
+    entry.divider:SetPoint("LEFT", entry.cell, "LEFT")
+    entry.divider:SetWidth(1)
     if def.label then
       entry.label = Widgets.CreateLabel(self, def.label, "control", "text")
       if entry.label.SetWordWrap then
-        entry.label:SetWordWrap(false)
+        entry.label:SetWordWrap(true)
+        entry.label:SetHeight(Layout.gridCellHeight - 4)
       end
     end
     builder(self, entry)
@@ -695,37 +741,31 @@ function Widgets.CreateSettingsGrid(parent, title, definitions, options)
       return
     end
     local gap = Layout.gridCellGap
-    local columns = self.columns
-    local cellWidth = math.floor((width - (gap * (columns - 1))) / columns)
+    local columns = self.columns or (width >= 1080 and 3 or 2)
     local top = self.header and Layout.gridHeaderHeight or 0
+    -- Keep controls on the same column boundaries as conditional entries
+    -- appear and disappear. Only actions and explicit full rows span the grid.
+    local step = (width + gap) / columns
     local row, column = 0, 0
-
     for _, entry in ipairs(self.entries) do
       if entry.visible then
         if entry.full and column > 0 then
-          row = row + 1
-          column = 0
+          row, column = row + 1, 0
         end
-        local x = column * (cellWidth + gap)
-        local y = top + row * Layout.gridRowHeight
-        PlaceEntry(entry, x, y, entry.full and width or cellWidth)
-        if entry.full then
-          row = row + 1
-          column = 0
-        else
-          column = column + 1
-          if column >= columns then
-            row = row + 1
-            column = 0
-          end
+        local x = math.floor(column * step)
+        local cellWidth = entry.full and width or math.floor((column + 1) * step) - gap - x
+        Theme.SetTexture(entry.cell, row % 2 == 0 and "rowOdd" or "rowEven")
+        entry.divider:SetShown(column > 0)
+        PlaceEntry(entry, x, top + row * Layout.gridRowHeight, cellWidth)
+        column = column + 1
+        if entry.full or column == columns then
+          row, column = row + 1, 0
         end
       else
         HideEntry(entry)
       end
     end
-    if column > 0 then
-      row = row + 1
-    end
+    if column > 0 then row = row + 1 end
 
     local height = top + row * Layout.gridRowHeight
     if self.hint then
@@ -736,7 +776,8 @@ function Widgets.CreateSettingsGrid(parent, title, definitions, options)
         self.hint:ClearAllPoints()
         self.hint:SetPoint("TOPLEFT", self, "TOPLEFT", 4, -(height + 4))
         self.hint:SetPoint("TOPRIGHT", self, "TOPRIGHT", -4, -(height + 4))
-        height = height + 26
+        self.hint:SetWidth(width - 8)
+        height = height + math.max(14, self.hint:GetStringHeight() or 14) + 6
       end
     end
 

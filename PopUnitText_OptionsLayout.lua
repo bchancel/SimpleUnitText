@@ -99,22 +99,29 @@ local function SetAnchorField(field, value)
   anchor[field] = value
 end
 
+function ConfigWindow:ShowElementLayout(key)
+  if not Layout.IsElementKey(key) then return end
+  state.elementKey = key
+  self:ShowPage("layout")
+  local page = self.pages.layout
+  local top = page.elementGrid:GetTop()
+  if top and page.content:GetTop() then
+    page.scroll:SetVerticalScroll(math.min(page.scroll:GetVerticalScrollRange(),
+      math.max(0, page.content:GetTop() - top)))
+  end
+end
+
 ConfigWindow:RegisterPage({
   key = "layout",
   label = "Layout",
-  hint = "Element windows, snapping and groups.",
-  icon = "Interface\\Icons\\INV_Misc_Map02",
+  hint = "Arrange the HUD or fine-tune individual anchors and offsets.",
+  icon = "Layout",
   order = 15,
   build = function(page)
     local content = page.content
+    page.previewKey = function() return state.elementKey end
 
     local hudGrid = Widgets.CreateSettingsGrid(content, "HUD", {
-      {
-        kind = "toggle",
-        label = "Lock HUD",
-        get = function() return Hud().locked end,
-        set = function(checked) Hud().locked = checked end,
-      },
       {
         kind = "toggle",
         label = "Snap While Dragging",
@@ -151,7 +158,7 @@ ConfigWindow:RegisterPage({
         end,
       },
     }, {
-      hint = "While unlocked and this window is open every element shows an outline. Drag to move; dropping near another element snaps and attaches it. Drag a group's root to move the group, Ctrl-drag any member to move its whole group, Shift-drag to place without snapping.",
+      hint = "Drag near another element to attach it. Ctrl-drag moves the group. Shift-drag skips snapping.",
     })
 
     local elementGrid = Widgets.CreateSettingsGrid(content, "Element", {
@@ -305,6 +312,7 @@ ConfigWindow:RegisterPage({
       end,
     })
 
+    page.elementGrid = elementGrid
     page.body = Widgets.CreateStack(content, { hudGrid, elementGrid })
   end,
 })

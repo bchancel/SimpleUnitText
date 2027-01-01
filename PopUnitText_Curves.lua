@@ -271,3 +271,15 @@ function Curves.GetFullHideAlphaCurve()
   Curves.discreteCache.fullHideAlpha = curve
   return curve
 end
+
+-- UnitPowerPercent evaluates this on the client. One combo point is always
+-- above 1% of the bar. Use a color channel so SetAlpha receives color data.
+function Curves.GetUnspentComboAlphaCurve()
+  if not Curves.discreteCache.unspentCombo then
+    Curves.discreteCache.unspentCombo = Curves.BuildDiscreteColorCurve({
+      { value = 0, color = ns.MakeColor(1, 1, 1, 0) },
+      { value = 0.01, color = ns.MakeColor(1, 1, 1, 1) },
+    })
+  end
+  return Curves.discreteCache.unspentCombo
+end

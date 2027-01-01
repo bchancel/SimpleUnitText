@@ -25,7 +25,12 @@ function methods:SetScale(scale) self.scale = scale end
 function methods:GetEffectiveScale() return rawget(self, "scale") or 1 end
 function methods:SetSize(width, height) self.width, self.height = width, height end
 function methods:SetTextColor(...) self.color = {...}; count("color") end
-function methods:SetFont(...) self.font = {...}; count("font") end
+function methods:SetFont(file, ...)
+  if file == "missing.ttf" then return false end
+  self.font = {file, ...}
+  count("font")
+  return true
+end
 function methods:SetPoint(...) count("anchor") end
 function methods:GetFrameLevel() return 1 end
 function methods:SetShown(shown) self.shown = shown end
@@ -90,7 +95,8 @@ function UnitHealthPercent(unit, _, curve)
 end
 function UnitPowerPercent(unit, powerType, _, curve)
   count("power:" .. unit .. ":" .. powerType)
-  return curve and curve:Evaluate(0.6) or 0.6
+  local fraction = powerType == Enum.PowerType.ComboPoints and state.comboFraction or 0.6
+  return curve and curve:Evaluate(fraction) or fraction
 end
 function UnitPower(unit, powerType) count("power:" .. unit .. ":" .. powerType); return 60 end
 C_Spell = { GetSpellCastCount = function() count("fragments"); return state.fragments end }
@@ -161,7 +167,7 @@ local function step(delta)
 end
 local ns = {}
 for _, file in ipairs({
-  "PopUnitText.lua", "PopUnitText_Features.lua", "PopUnitText_Snap.lua", "PopUnitText_Layout.lua", "PopUnitText_Formats.lua",
+  "PopUnitText.lua", "PopUnitText_UITheme.lua", "PopUnitText_Fonts.lua", "PopUnitText_Features.lua", "PopUnitText_Snap.lua", "PopUnitText_Layout.lua", "PopUnitText_Formats.lua",
   "PopUnitText_Visibility.lua", "PopUnitText_DB.lua", "PopUnitText_Anchors.lua", "PopUnitText_Curves.lua",
   "PopUnitText_Elements.lua", "PopUnitText_SecondaryGraphics.lua", "PopUnitText_Runtime.lua", "PopUnitText_Events.lua",
 }) do
@@ -182,6 +188,22 @@ local secondary = ns.Addon.secondaryFrame.value
 eq(pHP.text, "80", "health format")
 eq(pPow.text, "60", "non-mana format")
 eq(tPow.text, "60", "target percentage")
+
+profile.hud.fontFile = "Shared.ttf"
+profile.player.hpText.fontFile = "Fonts\\FRIZQT__.TTF"
+profile.target.hpText.fontFile = "Custom.ttf"
+profile.player.powerText.fontFile = "missing.ttf"
+ns.RefreshAddon()
+eq(pHP.font[1], "Shared.ttf", "legacy stock style inherits")
+eq(tHP.font[1], "Custom.ttf", "legacy custom style preserved")
+eq(secondary.font[1], "Shared.ttf", "class layer inherits account font")
+eq(pPow.font[1], STANDARD_TEXT_FONT, "missing override falls back")
+eq(profile.player.powerText.fontFile, "missing.ttf", "missing override retained")
+profile.hud.fontFile = "STANDARD"
+profile.player.hpText.fontFile = nil
+profile.target.hpText.fontFile = nil
+profile.player.powerText.fontFile = nil
+ns.RefreshAddon()
 
 resetCounts()
 for i = 1, 240 do step() end
@@ -246,6 +268,20 @@ profile.secondary.maxValue = 5
 profile.secondary.colorSpecOverrides.COMBO_POINTS = { ["259"] = { enabled = true, colorMode = "FIXED", fixedColor = ns.MakeColor(0.7, 0.8, 0.9, 1) } }
 ns.RefreshAddon()
 eq(secondary.color[1], 0.7, "spec override wins")
+do
+  local specs = profile.secondary.colorSpecOverrides.COMBO_POINTS
+  specs.ROGUE = { enabled = true, colorMode = "FIXED", fixedColor = ns.MakeColor(0.5, 0.6, 0.7, 1) }
+  ns.RefreshAddon()
+  eq(secondary.color[1], 0.7, "individual spec wins over class")
+  specs["259"].enabled = false
+  ns.RefreshAddon()
+  eq(secondary.color[1], 0.5, "all rogue wins over all specs")
+  specs.ROGUE.enabled = false
+  ns.RefreshAddon()
+  eq(secondary.color[1], 0.2, "disabled class falls back to all specs")
+  specs["259"].enabled = true
+  ns.RefreshAddon()
+end
 resetCounts()
 emit("UNIT_POWER_UPDATE", "player", "ENERGY"); step()
 eq(next(counts), nil, "unrelated power does not refresh secondary")
@@ -312,6 +348,25 @@ currentProfile.secondary.hideWhenInactive = true
 state.class, state.spec = "DRUID", 103
 ns.RefreshAddon()
 eq(ns.Addon.secondaryFrame.shown, false, "inactive druid resource hidden")
+state.spec, state.token, state.comboFraction = 104, "RAGE", 0
+currentProfile.secondary.showUnspentComboPoints = true
+ns.RefreshAddon()
+local comboFrame = ns.Addon.secondaryFrame
+eq(comboFrame.shown, true, "bear form stays subscribed")
+eq(comboFrame.alpha, 0, "empty in bear form")
+state.comboFraction = 1 / 7
+emit("UNIT_POWER_UPDATE", "player", "COMBO_POINTS"); step()
+eq(comboFrame.alpha, 1, "one retained point in bear form")
+state.comboFraction = 0
+emit("UNIT_POWER_UPDATE", "player", "COMBO_POINTS"); step()
+eq(comboFrame.alpha, 0, "last point expired")
+state.token = "ENERGY"
+emit("UNIT_DISPLAYPOWER", "player")
+eq(comboFrame.alpha, 1, "empty cat form remains visible")
+state.token, state.comboFraction, state.spec = "MANA", nil, 103
+currentProfile.secondary.showUnspentComboPoints = false
+ns.RefreshAddon()
+eq(comboFrame.shown, false, "disabling exception restores inactive rule")
 state.token = "ENERGY"
 emit("UNIT_DISPLAYPOWER", "player")
 eq(ns.Addon.secondaryFrame.shown, true, "form change restores secondary")
@@ -321,6 +376,11 @@ eq(secondary.text, "60", "form change restores resource text (actual count of th
 -- contain settings only, independent of transient runtime updates.
 time = function() return 123456 end
 assert(loadfile("PopUnitText_Export.lua"))("PopUnitText", ns)
+local fontProfile = ns.DB:GetActiveProfile()
+fontProfile.hud.fontFile = "Shared.ttf"
+fontProfile.player.hpText.fontFile = "missing.ttf"
+fontProfile.target.hpText.fontFile = STANDARD_TEXT_FONT
+fontProfile.target.hpText.fontPinned = true
 local encoded = ns.Export:EncodeProfile()
 for i = 1, 10 do emit("UNIT_POWER_FREQUENT", "player", "ENERGY"); step() end
 eq(ns.Export:EncodeProfile(), encoded, "resource updates do not mutate exported settings")
@@ -329,6 +389,10 @@ ns.RefreshAddon()
 eq(ns.DB:GetActiveScope(), "global", "import switches scope")
 eq(ns.DB:GetActiveProfileName(), "Imported", "import switches profile")
 eq(secondary.text, "60", "imported settings render")
+eq(secondary.font[1], "Shared.ttf", "imported global reaches class layer")
+eq(pHP.font[1], STANDARD_TEXT_FONT, "missing imported font falls back")
+eq(ns.DB:GetActiveProfile().player.hpText.fontFile, "missing.ttf", "missing imported choice retained")
+eq(tHP.font[1], STANDARD_TEXT_FONT, "explicit stock font remains pinned after import")
 assert(ns.Export:Import(encoded, "global", nil, true))
 ns.RefreshAddon()
 eq(secondary.text, "60", "import replacement refreshes runtime reference")
@@ -620,6 +684,22 @@ eq(profile.elements.targetHealth.x, 1300 - 960, "detach keeps the screen positio
 eq(Elements.Detach("targetHealth"), false, "detaching a root is a no-op")
 ns.Addon:ResetPositions()
 
+-- Arrangement temporarily permits dragging even with the HUD locked.
+local locked = profile.hud.locked
+profile.hud.locked = true
+state.configOpen = true
+ns.ui.ConfigWindow.IsArranging = function() return true end
+ns.RefreshAddon()
+eq(hudFrames2.playerHealth.outline:IsShown(), true, "arrange shows locked element")
+assert(hudFrames2.playerHealth.scripts.OnDragStart, "arrange enables dragging")
+ns.ui.ConfigWindow.IsArranging = nil
+ns.RefreshAddon()
+eq(hudFrames2.playerHealth.outline:IsShown(), false, "exit restores lock")
+eq(hudFrames2.playerHealth.scripts.OnDragStart, nil, "locked again")
+profile.hud.locked = locked
+state.configOpen = false
+ns.RefreshAddon()
+
 -- Graphics: every point is a bar over (i - 1)..i fed the same raw count.
 local G = ns.SecondaryGraphics
 function methods:SetMinMaxValues(low, high) self.low, self.high = low, high end
@@ -699,6 +779,7 @@ eq(filled("full"), 0, "full color hidden below full")
 pointMax, points = 7, 7
 emit("UNIT_MAXPOWER", "player", "COMBO_POINTS"); step()
 eq(#bars("fill"), 7, "a higher maximum adds points")
+eq(ns.Addon:GetComboPointMax(), 7, "public cap for curve editor")
 eq(filled("full"), 7, "full follows the new maximum")
 pointMax = 5
 emit("UNIT_MAXPOWER", "player", "COMBO_POINTS"); step()
@@ -709,6 +790,7 @@ C_Secrets = { ShouldUnitPowerMaxBeSecret = function() return true end }
 pointMax = 9
 ns.RefreshAddon()
 eq(#bars("fill"), 5, "secret maximum falls back to the default")
+eq(ns.Addon:GetComboPointMax(), nil, "editor never receives secret cap")
 C_Secrets, pointMax = nil, 5
 
 art.fillColorMode = "STEP"
@@ -722,12 +804,36 @@ eq(bars("fill")[1].barColor[1], bars("fill")[5].barColor[1], "count colors chang
 eq(bars("fill")[1].barColor[1], art.midColor.r, "count color comes from the percent curve")
 eq(secondary.color[2], 0.4, "count colors leave the number alone")
 
+do
+  local s = profile.secondary
+  local old = s.colorMode
+  s.colorMode, s.useBreakpoints, s.pointBehavior = "CURVE", false, "COUNT"
+  ns.RefreshAddon()
+  eq(bars("fill")[1].barColor[1], secondary.color[1], "all together follows color curve")
+  eq(bars("fill")[5].barColor[1], secondary.color[1], "curve colors all slots together")
+  s.pointBehavior = "STEP"
+  ns.RefreshAddon()
+  local curve = ns.Curves.BuildColorCurve(s.colorCurve)
+  for i = 1, 5 do
+    eq(bars("fill")[i].barColor[1], curve:Evaluate(i / 5).r, "per-slot color curve")
+  end
+  s.colorMode, s.useBreakpoints, s.pointBehavior = old, nil, nil
+  ns.RefreshAddon()
+end
+
 -- Test Fill needs no resource and ends with the options window.
 state.configOpen = true
+local previewSteps = {}
+ns.ui.ConfigWindow.RefreshSecondaryTest = function()
+  local fraction, maximum = ns.Addon:GetSecondaryTestProgress("COMBO_POINTS")
+  previewSteps[#previewSteps + 1] = fraction * maximum
+end
 ns.Addon:SetSecondaryTest(true)
 eq(filled("fill"), 0, "test starts empty")
 for i = 1, 5 do tickers[#tickers].callback() end
 eq(filled("flash"), 5, "test reaches full")
+for i = 1, 5 do eq(previewSteps[i], i, "preview and HUD share test steps") end
+ns.ui.ConfigWindow.RefreshSecondaryTest = nil
 state.configOpen = false
 ns.RefreshAddon()
 eq(ns.Addon:IsSecondaryTestRunning(), false, "test ends with the options window")

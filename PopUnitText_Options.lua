@@ -14,9 +14,9 @@ ns.ui.ConfigWindow = ConfigWindow
 ConfigWindow.pageDefinitions = ConfigWindow.pageDefinitions or {}
 
 local DEFAULT_PAGE = "general"
-local TAB_TOP = 88
-local CONTENT_TOP_WITH_TABS = 138
-local CONTENT_TOP_NO_TABS = 100
+local TAB_TOP = 60
+local CONTENT_TOP_WITH_TABS = 104
+local CONTENT_TOP_NO_TABS = 86
 
 local function GetAddonVersion()
   local getter = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
@@ -38,7 +38,7 @@ local function GetContentWidth()
   local frame = ConfigWindow.frame
   local windowWidth = frame and tonumber(frame:GetWidth()) or 0
   if windowWidth < 200 then
-    windowWidth = tonumber(ns.DB:GetConfigWindowState().width) or 1100
+    windowWidth = tonumber(ns.DB:GetConfigWindowState().width) or 1000
   end
   -- window - sidebar (inset 1) - editor inset 1 - page host padding - page
   -- host right inset - scroll bar inset - content margin.
@@ -54,9 +54,9 @@ local function GetScrollHeight(page, hasTabs)
   local frame = ConfigWindow.frame
   local windowHeight = frame and tonumber(frame:GetHeight()) or 0
   if windowHeight < 200 then
-    windowHeight = tonumber(ns.DB:GetConfigWindowState().height) or 700
+    windowHeight = tonumber(ns.DB:GetConfigWindowState().height) or 590
   end
-  return windowHeight - 1 - (hasTabs and CONTENT_TOP_WITH_TABS or CONTENT_TOP_NO_TABS) - 14
+  return windowHeight - 1 - (page.previewHeight or 0) - (hasTabs and CONTENT_TOP_WITH_TABS or CONTENT_TOP_NO_TABS) - 14
 end
 
 local function GetPageDefinition(key)
@@ -154,7 +154,7 @@ local function CreatePage(host, definition)
 
   function page:UpdateContentHeight()
     local body = self.activeBody
-    local bodyHeight = (body and body:GetHeight() or 1) + 24
+    local bodyHeight = (body and body:GetHeight() or 1) + 6
     local scrollHeight = GetScrollHeight(self, self.sections ~= nil and #self.sections > 0)
     local needsScroll = bodyHeight > scrollHeight + 1
     self.content:SetHeight(math.max(scrollHeight, bodyHeight))
@@ -224,22 +224,34 @@ end
 --------------------------------------------------------------------------------
 
 local function CreateNavigationButton(parent, definition)
-  local button = Widgets.CreateButton(parent, definition.label, Layout.sidebarWidth - 36, Layout.navButtonHeight, function()
+  local button = Widgets.CreateButton(parent, definition.label, Layout.sidebarWidth - 2, Layout.navButtonHeight, function()
     ConfigWindow:ShowPage(definition.key)
   end, "navigation")
   Theme.ApplyTypography(button.Text, "control")
   button.Text:ClearAllPoints()
-  button.Text:SetPoint("LEFT", 46, 0)
+  button.Text:SetPoint("LEFT", 42, 0)
   button.Text:SetJustifyH("LEFT")
 
   button.Icon = button:CreateTexture(nil, "ARTWORK")
-  button.Icon:SetSize(18, 18)
-  button.Icon:SetPoint("LEFT", 18, 0)
-  button.Icon:SetTexture(definition.icon)
-  button.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-  button.Icon:SetDesaturated(true)
+  button.Icon:SetSize(16, 16)
+  button.Icon:SetPoint("LEFT", 15, 0)
+  button.Icon:SetTexture(Theme.media .. definition.icon)
   Theme.StyleNavigationButton(button, false)
   return button
+end
+
+-- Preserve the preferred zoom when a smaller display temporarily limits it.
+local function FitWindow(frame)
+  local state = ns.DB:GetConfigWindowState()
+  local scale = ns.Clamp(tonumber(state.scale) or 1, 0.7, 1.3)
+  local width, height = UIParent:GetWidth(), UIParent:GetHeight()
+  if width > 0 and height > 0 then
+    scale = math.min(scale, width / frame:GetWidth(), height / frame:GetHeight())
+  end
+  frame:SetScale(scale)
+  if frame.editor then frame.editor.preview:Refresh() end
+  frame.sidebar.zoom:SetText(math.floor(scale * 100 + 0.5) .. "%")
+  ns.Anchors.Apply(frame, state)
 end
 
 local function CreateSidebar(frame)
@@ -249,20 +261,29 @@ local function CreateSidebar(frame)
   sidebar:SetWidth(Layout.sidebarWidth)
   Theme.StyleSurface(sidebar, "canvasAlt", "border")
 
-  sidebar.brandMark = CreateFrame("Frame", nil, sidebar, "BackdropTemplate")
-  sidebar.brandMark:SetSize(46, 36)
-  sidebar.brandMark:SetPoint("TOPLEFT", 18, -17)
-  Theme.StyleSurface(sidebar.brandMark, "accentSoft", "accent")
-  sidebar.brandLetters = Widgets.CreateLabel(sidebar.brandMark, "/PUT", "brand", "accentBright")
-  sidebar.brandLetters:SetPoint("CENTER", 0, 1)
-  sidebar.brandLetters:SetJustifyH("CENTER")
+  sidebar.brandMark = sidebar:CreateTexture(nil, "ARTWORK")
+  sidebar.brandMark:SetTexture(Theme.media .. "Ring")
+  sidebar.brandMark:SetSize(34, 34)
+  sidebar.brandMark:SetPoint("TOPLEFT", 13, -13)
+  Theme.SetTexture(sidebar.brandMark, "accent")
+  sidebar.brandLetters = Widgets.CreateLabel(sidebar, "/PUT", "brand", "accentBright")
+  sidebar.brandLetters:SetPoint("CENTER", sidebar.brandMark)
+  sidebar.brandText = Widgets.CreateLabel(sidebar, ns.title, "windowTitle", "text")
+  sidebar.brandText:SetPoint("LEFT", sidebar.brandMark, "RIGHT", 10, 0)
 
-  sidebar.brandText = Widgets.CreateLabel(sidebar, ns.title, "windowTitle", "accentBright")
-  sidebar.brandText:SetPoint("LEFT", sidebar.brandMark, "RIGHT", 10, 1)
-
-  sidebar.accent = Theme.CreateAccentLine(sidebar, 2, "accent")
-  sidebar.accent:SetPoint("TOPLEFT", 16, -Layout.headerHeight)
-  sidebar.accent:SetPoint("TOPRIGHT", -16, -Layout.headerHeight)
+  local function Zoom(delta)
+    local state = ns.DB:GetConfigWindowState()
+    state.scale = delta and ns.Clamp(frame:GetScale() + delta, 0.7, 1.3) or 1
+    FitWindow(frame)
+  end
+  Widgets.CreateLabel(sidebar, "UI Scale", "bodySmall", "textMuted"):SetPoint("BOTTOMLEFT", 14, 57)
+  sidebar.zoom = Widgets.CreateButton(sidebar, "", 48, 24, function() Zoom() end, "ghost")
+  Widgets.AddTooltip(sidebar.zoom, "Reset editor scale to 100%")
+  sidebar.zoom:SetPoint("BOTTOMRIGHT", -42, 51)
+  sidebar.smaller = Widgets.CreateIconButton(sidebar, "Minus", "Zoom out", 26, function() Zoom(-0.05) end)
+  sidebar.smaller:SetPoint("RIGHT", sidebar.zoom, "LEFT", -3, 0)
+  sidebar.larger = Widgets.CreateIconButton(sidebar, "Plus", "Zoom in", 26, function() Zoom(0.05) end)
+  sidebar.larger:SetPoint("LEFT", sidebar.zoom, "RIGHT", 3, 0)
 
   sidebar.footerLine = Theme.CreateAccentLine(sidebar, 1, "border")
   sidebar.footerLine:SetPoint("BOTTOMLEFT", 16, 44)
@@ -293,17 +314,27 @@ local function CreateEditorHeader(frame)
   editor:SetPoint("BOTTOMRIGHT", -1, 1)
   Theme.StyleSurface(editor, "canvas", "border")
 
+  editor.glow = editor:CreateTexture(nil, "ARTWORK")
+  editor.glow:SetTexture("Interface\\Buttons\\WHITE8x8")
+  editor.glow:SetPoint("TOPLEFT", 1, -1)
+  editor.glow:SetWidth(520)
+  local accent = Theme.GetColor("accent")
+  editor.glow:SetGradient("HORIZONTAL",
+    CreateColor(accent[1], accent[2], accent[3], 0.13),
+    CreateColor(accent[1], accent[2], accent[3], 0))
+
   editor.title = Widgets.CreateLabel(editor, "", "panelTitle", "text")
-  editor.title:SetPoint("TOPLEFT", Layout.panelPadding, -20)
+  editor.title:SetPoint("TOPLEFT", Layout.panelPadding, -10)
 
   editor.subtitle = Widgets.CreateLabel(editor, "", "bodySmall", "textMuted")
-  editor.subtitle:SetPoint("TOPLEFT", editor.title, "BOTTOMLEFT", 0, -7)
+  editor.subtitle:SetPoint("TOPLEFT", Layout.panelPadding, -39)
+  editor.subtitle:SetPoint("TOPRIGHT", editor, "TOPRIGHT", -12, -39)
+  editor.subtitle:SetWordWrap(false)
 
-  editor.closeButton = Widgets.CreateButton(editor, "x", 28, 28, function()
+  editor.closeButton = Widgets.CreateIconButton(editor, "Close", "Close editor", 30, function()
     frame:Hide()
-  end, "ghost")
-  editor.closeButton:SetPoint("TOPRIGHT", -16, -14)
-  Theme.ApplyTypography(editor.closeButton.Text, "glyph", "")
+  end)
+  editor.closeButton:SetPoint("TOPRIGHT", -10, -6)
 
   -- Lock HUD locks/unlocks every element window together.
   editor.lockToggle = Widgets.CreateToggle(editor, function(self)
@@ -314,9 +345,20 @@ local function CreateEditorHeader(frame)
   editor.lockLabel = Widgets.CreateLabel(editor, "Lock HUD", "bodySmall", "textSecondary")
   editor.lockLabel:SetPoint("RIGHT", editor.lockToggle, "LEFT", -8, 0)
 
-  editor.tabs = {}
-  editor.divider = Theme.CreateAccentLine(editor, 1, "borderStrong")
+  editor.arrange = Widgets.CreateButton(editor, "Arrange HUD", 108, 28, function()
+    ConfigWindow:StartArrange()
+  end, "primary")
+  editor.arrange:SetPoint("RIGHT", editor.lockLabel, "LEFT", -22, 0)
 
+  editor.layoutButton = Widgets.CreateButton(editor, "Layout", 96, 28, function()
+    ConfigWindow:ShowElementLayout(editor.preview.key)
+  end)
+  editor.layoutButton:SetPoint("RIGHT", editor.arrange, "LEFT", -10, 0)
+
+  editor.tabs = {}
+  editor.divider = Theme.CreateAccentLine(editor, 1, "border")
+
+  editor.preview = ns.ui.Preview.Create(editor)
   editor.pageHost = CreateFrame("Frame", nil, editor)
   return editor
 end
@@ -369,11 +411,19 @@ function ConfigWindow:LayoutHeader(page)
 
   local hasTabs = sections ~= nil and #sections > 0
   local dividerY = hasTabs and (TAB_TOP + Layout.primaryTabHeight) or (CONTENT_TOP_NO_TABS - 16)
+  editor.glow:SetHeight(dividerY - 1)
   editor.divider:ClearAllPoints()
   editor.divider:SetPoint("TOPLEFT", 0, -dividerY)
   editor.divider:SetPoint("TOPRIGHT", 0, -dividerY)
 
   local contentTop = hasTabs and CONTENT_TOP_WITH_TABS or CONTENT_TOP_NO_TABS
+  local preview = editor.preview
+  preview:ClearAllPoints()
+  preview:SetPoint("TOPLEFT", Layout.panelPadding, -contentTop)
+  preview:SetPoint("TOPRIGHT", -14 - Layout.scrollBarInset - 6, -contentTop)
+  page.previewHeight = preview:Layout(page)
+  editor.layoutButton:SetShown(page.definition.key ~= "layout" and ns.Layout.IsElementKey(preview.key))
+  contentTop = contentTop + page.previewHeight
   editor.pageHost:ClearAllPoints()
   editor.pageHost:SetPoint("TOPLEFT", Layout.panelPadding, -contentTop)
   editor.pageHost:SetPoint("BOTTOMRIGHT", -14, 14)
@@ -387,11 +437,11 @@ function ConfigWindow:Create()
   local windowState = ns.DB:GetConfigWindowState()
   local frame = CreateFrame("Frame", "SimpleUnitTextConfigWindow", UIParent, "BackdropTemplate")
   frame:SetSize(
-    math.max(1040, tonumber(windowState.width) or 1100),
-    math.max(620, tonumber(windowState.height) or 700)
+    ns.Clamp(tonumber(windowState.width) or 1000, Layout.minWidth, Layout.maxWidth),
+    ns.Clamp(tonumber(windowState.height) or 590, Layout.minHeight, Layout.maxHeight)
   )
   if frame.SetResizeBounds then
-    frame:SetResizeBounds(1040, 620, 1700, 1050)
+    frame:SetResizeBounds(Layout.minWidth, Layout.minHeight, Layout.maxWidth, Layout.maxHeight)
   end
   Theme.StyleSurface(frame, "canvas", "borderStrong")
   frame:SetFrameStrata("DIALOG")
@@ -399,7 +449,7 @@ function ConfigWindow:Create()
   frame:SetMovable(true)
   frame:SetResizable(true)
   frame:RegisterForDrag("LeftButton")
-  frame:SetClampedToScreen(false)
+  frame:SetClampedToScreen(true)
   frame:SetScript("OnDragStart", function(selfFrame)
     if InCombatLockdown and InCombatLockdown() then
       return
@@ -423,8 +473,12 @@ function ConfigWindow:Create()
 
   frame.sidebar = CreateSidebar(frame)
   frame.editor = CreateEditorHeader(frame)
+  FitWindow(frame)
+  frame:RegisterEvent("UI_SCALE_CHANGED")
+  frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
+  frame:SetScript("OnEvent", FitWindow)
 
-  frame.resizeHandle = Widgets.CreateButton(frame, "//", 24, 24, nil, "ghost")
+  frame.resizeHandle = Widgets.CreateIconButton(frame, "Grip", "Drag to resize", 20)
   frame.resizeHandle:SetPoint("BOTTOMRIGHT", -2, 2)
   frame.resizeHandle:SetFrameLevel(frame:GetFrameLevel() + 40)
   frame.resizeHandle:SetScript("OnMouseDown", function(_, mouseButton)
@@ -437,15 +491,25 @@ function ConfigWindow:Create()
     windowState.width = math.floor(frame:GetWidth() + 0.5)
     windowState.height = math.floor(frame:GetHeight() + 0.5)
     ns.Anchors.SaveToScreenCenter(frame, windowState)
+    FitWindow(frame)
   end)
 
   self.frame = frame
   self.pages = {}
   self.pageButtons = {}
 
-  for index, definition in ipairs(self.pageDefinitions) do
+  local groups = { general = "HUD", player = "Displays", profiles = "Settings" }
+  local y = Layout.headerHeight
+  for _, definition in ipairs(self.pageDefinitions) do
+    local group = groups[definition.key]
+    if group then
+      local heading = Widgets.CreateLabel(frame.sidebar, group:upper(), "caption", "navigation")
+      heading:SetPoint("TOPLEFT", 16, -y - 10)
+      y = y + 32
+    end
     local button = CreateNavigationButton(frame.sidebar, definition)
-    button:SetPoint("TOPLEFT", 18, -(Layout.headerHeight + 16) - ((index - 1) * Layout.navButtonStep))
+    button:SetPoint("TOPLEFT", 1, -y)
+    y = y + Layout.navButtonStep
     self.pageButtons[definition.key] = button
   end
 
@@ -499,6 +563,14 @@ function ConfigWindow.GetStatusText()
   return scope .. " - " .. tostring(ns.DB:GetActiveProfileName() or "")
 end
 
+function ConfigWindow:RefreshSecondaryTest()
+  if not self.frame or not self.frame:IsShown() then return end
+  local preview = self.frame.editor.preview
+  if preview.key == "secondary" and preview.stage:IsShown() then
+    preview.stage:Draw(preview, nil, nil, true)
+  end
+end
+
 function ConfigWindow:Refresh()
   if not self.frame then
     return
@@ -516,13 +588,20 @@ function ConfigWindow:Refresh()
     -- Anchor the page host first so grids measure their real width.
     self:LayoutHeader(page)
     page:Refresh()
+    editor.preview:Refresh()
     self:LayoutHeader(page)
+    page:UpdateContentHeight()
   end
 end
 
 function ConfigWindow:Open(pageKey)
   self:Create()
-  ns.Anchors.Apply(self.frame, ns.DB:GetConfigWindowState())
+  FitWindow(self.frame)
+  if self:IsArranging() then
+    self.arrangeBar.guides:Hide()
+    self.arrangeBar:Hide()
+    self.arrangeBar.before = nil
+  end
   self.frame:Show()
   self:ShowPage(pageKey or self.activePageKey or DEFAULT_PAGE)
   if ns.RefreshAddon then
@@ -531,7 +610,7 @@ function ConfigWindow:Open(pageKey)
 end
 
 function ConfigWindow:IsOpen()
-  return self.frame and self.frame:IsShown() == true or false
+  return self:IsArranging() or (self.frame and self.frame:IsShown() == true or false)
 end
 
 --------------------------------------------------------------------------------

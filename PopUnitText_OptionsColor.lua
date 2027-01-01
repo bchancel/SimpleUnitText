@@ -14,7 +14,7 @@ ns.ui.ColorOptions = ColorOptions
 local MAX_STOPS = 5
 local MIN_STOPS = 2
 local PREVIEW_SEGMENTS = 48
-local STOP_ROW_HEIGHT = 40
+local STOP_ROW_HEIGHT = 34
 local EDITOR_PADDING = 14
 
 local function FormatStopValue(value)
@@ -41,7 +41,7 @@ local function SortPoints(points)
 end
 
 -- getDefinition returns the saved curve table that should be edited in place.
-function ColorOptions.CreateCurveEditor(parent, getDefinition)
+function ColorOptions.CreateCurveEditor(parent, getDefinition, context)
   local box = CreateFrame("Frame", nil, parent, "BackdropTemplate")
   box:SetHeight(200)
   Theme.StyleSurface(box, "control", "border")
@@ -50,7 +50,7 @@ function ColorOptions.CreateCurveEditor(parent, getDefinition)
   box.rows = {}
 
   local function StoreDefinition(definition)
-    local target = getDefinition()
+    local target = getDefinition(true)
     target.curveType = "Linear"
     target.inputMode = "PERCENT"
     target.valueRangeMax = 100
@@ -58,9 +58,7 @@ function ColorOptions.CreateCurveEditor(parent, getDefinition)
   end
 
   local function GetDefinition()
-    local definition = ns.Curves.NormalizeFixedDefinition(getDefinition())
-    StoreDefinition(definition)
-    return definition
+    return ns.Curves.NormalizeFixedDefinition(getDefinition())
   end
 
   box.title = Widgets.CreateLabel(box, "CURVE STOPS", "controlSmall", "groupAccent")
@@ -90,6 +88,10 @@ function ColorOptions.CreateCurveEditor(parent, getDefinition)
     Widgets.NotifyChanged()
   end, "primary")
   box.addButton:SetPoint("TOPRIGHT", -EDITOR_PADDING, -8)
+
+  if context then
+    box.ticks = {}
+  end
 
   box.preview = CreateFrame("Frame", nil, box, "BackdropTemplate")
   box.preview:SetPoint("TOPLEFT", EDITOR_PADDING, -42)
@@ -149,6 +151,10 @@ function ColorOptions.CreateCurveEditor(parent, getDefinition)
     row.percent = Widgets.CreateLabel(row, "%", "control", "textMuted")
     row.percent:SetPoint("LEFT", row.value, "RIGHT", 6, 0)
 
+    if context then
+      row.points = Widgets.CreateLabel(row, "", "bodySmall", "textMuted")
+      row.points:SetPoint("LEFT", 342, 0)
+    end
     row.color = CreateFrame("Button", nil, row, "BackdropTemplate")
     row.color:SetSize(132, 26)
     row.color:SetPoint("LEFT", 196, 0)
@@ -181,7 +187,7 @@ function ColorOptions.CreateCurveEditor(parent, getDefinition)
       end)
     end)
 
-    row.remove = Widgets.CreateButton(row, "x", 26, 24, function()
+    row.remove = Widgets.CreateIconButton(row, "Close", "Remove color stop", 26, function()
       local definition = GetDefinition()
       if #definition.points <= MIN_STOPS then
         return
@@ -189,7 +195,7 @@ function ColorOptions.CreateCurveEditor(parent, getDefinition)
       table.remove(definition.points, index)
       StoreDefinition(definition)
       Widgets.NotifyChanged()
-    end, "ghostDanger")
+    end, true)
     row.remove:SetPoint("RIGHT", -10, 0)
 
     box.rows[index] = row
@@ -201,6 +207,20 @@ function ColorOptions.CreateCurveEditor(parent, getDefinition)
     local width = self.preview:GetWidth() or 0
     if width < 10 then
       return
+    end
+    if self.cap then
+      for i = 0, self.cap do
+        local tick = self.ticks[i]
+        if not tick then
+          tick = Widgets.CreateLabel(self, "", "bodySmall", "textMuted")
+          self.ticks[i] = tick
+        end
+        local anchor = i == 0 and "TOPLEFT" or i == self.cap and "TOPRIGHT" or "TOP"
+        tick:ClearAllPoints()
+        tick:SetPoint(anchor, self.preview, "BOTTOMLEFT", width * i / self.cap, -6)
+        tick:SetText(i .. " CP  " .. FormatStopValue(100 * i / self.cap) .. "%")
+        tick:Show()
+      end
     end
     local segmentWidth = width / PREVIEW_SEGMENTS
     for index, texture in ipairs(self.segments) do
@@ -228,7 +248,15 @@ function ColorOptions.CreateCurveEditor(parent, getDefinition)
     local definition = GetDefinition()
     local count = #definition.points
     local visibleCount = math.min(MAX_STOPS, count)
-    local rowsTop = 78
+    if context then
+      for _, tick in pairs(self.ticks) do tick:Hide() end
+      local cap, sample = context.getCap()
+      self.cap = cap
+      self.title:SetText(sample and "CURVE STOPS  (SAMPLE CAP)" or "CURVE STOPS")
+      self.helpText:SetText(cap and "Colors blend between stops. CP marks show each whole combo point."
+        or "Stops blend linearly from 0% to 100% of the resource.")
+    end
+    local rowsTop = self.cap and 92 or 70
 
     for index, row in ipairs(self.rows) do
       local point = definition.points[index]
@@ -241,6 +269,9 @@ function ColorOptions.CreateCurveEditor(parent, getDefinition)
           local valueText = FormatStopValue(point.value)
           row.value:SetText(valueText)
           row.value._sutCommittedText = valueText
+        end
+        if row.points then
+          row.points:SetText(self.cap and (FormatStopValue(point.value * self.cap / 100) .. " / " .. self.cap .. " CP") or "")
         end
         row.color.swatch:SetColorTexture(point.color.r or 1, point.color.g or 1, point.color.b or 1, 1)
         row.color.hex:SetText(ColorToHex(point.color))
@@ -258,7 +289,7 @@ function ColorOptions.CreateCurveEditor(parent, getDefinition)
     self.helpText:ClearAllPoints()
     self.helpText:SetPoint("TOPLEFT", self, "TOPLEFT", EDITOR_PADDING, -(rowsBottom + 10))
     self:LayoutPreview(definition)
-    local height = rowsBottom + 38
+    local height = rowsBottom + 30
     if math.abs((self:GetHeight() or 0) - height) > 0.5 then
       self:SetHeight(height)
     end
@@ -272,39 +303,44 @@ end
 
 -- Builds a "Color" section: mode dropdown, fixed color swatch and curve editor.
 -- getSection() returns the table holding modeKey / colorKey / curveKey.
-function ColorOptions.CreateColorSection(parent, title, modeEntries, getSection, modeKey, colorKey, curveKey)
+function ColorOptions.CreateColorSection(parent, title, modeEntries, getSection, modeKey, colorKey, curveKey, selectors, context)
   local function Mode()
+    if context then return context.getMode() end
     return getSection()[modeKey]
   end
 
-  local grid = Widgets.CreateSettingsGrid(parent, title or "Color", {
-    {
-      kind = "dropdown",
-      label = "Color Mode",
-      entries = modeEntries,
-      get = Mode,
-      set = function(value)
-        getSection()[modeKey] = value
-      end,
-    },
-    {
-      kind = "color",
-      label = "Fixed Color",
-      shown = function()
-        return Mode() == "FIXED"
-      end,
-      get = function()
-        return getSection()[colorKey]
-      end,
-      set = function(color)
-        getSection()[colorKey] = ns.CopyColor(color)
-      end,
-    },
+  local grid = Widgets.CreateSettingsGrid(parent, title or "Color", selectors or {})
+  grid:AddEntry({
+    kind = "dropdown",
+    label = selectors and "Mode" or "Color Mode",
+    entries = modeEntries,
+    get = Mode,
+    set = function(value)
+      if context then return context.setMode(value) end
+      getSection()[modeKey] = value
+    end,
+  })
+  grid:AddEntry({
+    kind = "color",
+    label = "Fixed Color",
+    shown = function()
+      return Mode() == "FIXED"
+    end,
+    get = function()
+      return getSection()[colorKey]
+    end,
+    set = function(color)
+      getSection(true)[colorKey] = ns.CopyColor(color)
+    end,
   })
 
-  local curve = ColorOptions.CreateCurveEditor(parent, function()
-    return getSection()[curveKey]
-  end)
+  if context then
+    for _, entry in ipairs(context.entries) do grid:AddEntry(entry) end
+  end
+
+  local curve = ColorOptions.CreateCurveEditor(parent, function(edit)
+    return getSection(edit)[curveKey]
+  end, context)
   curve.shownFn = function()
     return Mode() == "CURVE"
   end

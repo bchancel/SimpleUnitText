@@ -44,7 +44,7 @@ ConfigWindow:RegisterPage({
   key = "profiles",
   label = "Profiles",
   hint = "Choose, create and copy profiles.",
-  icon = "Interface\\Icons\\INV_Misc_Book_09",
+  icon = "Profiles",
   order = 50,
   build = function(page)
     local content = page.content
@@ -272,13 +272,13 @@ local function CreateTransferSection(parent, description, areaHeight)
   section.header:SetPoint("TOPRIGHT")
 
   section.text = Widgets.CreateLabel(section, description.text, "bodySmall", "textMuted")
-  section.text:SetPoint("TOPLEFT", 4, -40)
-  section.text:SetPoint("TOPRIGHT", -4, -40)
+  section.text:SetPoint("TOPLEFT", 4, -29)
+  section.text:SetPoint("TOPRIGHT", -4, -29)
 
   section.area, section.editBox = Widgets.CreateTextArea(section, areaHeight)
-  section.area:SetPoint("TOPLEFT", 0, -62)
-  section.area:SetPoint("TOPRIGHT", 0, -62)
-  section:SetHeight(62 + areaHeight)
+  section.area:SetPoint("TOPLEFT", 0, -49)
+  section.area:SetPoint("TOPRIGHT", 0, -49)
+  section:SetHeight(49 + areaHeight)
   return section
 end
 
@@ -286,7 +286,7 @@ ConfigWindow:RegisterPage({
   key = "import_export",
   label = "Import / Export",
   hint = "Share profile settings as text.",
-  icon = "Interface\\Icons\\INV_Misc_Note_06",
+  icon = "Transfer",
   order = 60,
   build = function(page)
     local content = page.content

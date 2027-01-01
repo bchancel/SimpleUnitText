@@ -3,7 +3,7 @@
 ## Group: PopUnitText
 ## Notes: Lightweight text-only unit HUD
 ## Author: PopUnitText
-## Version: 12.2.2
+## Version: 12.2.3
 ## X-Curse-Project-ID: 1547350
 ## SavedVariables: PopUnitTextDB
 ## SavedVariablesPerCharacter: PopUnitTextCharDB
@@ -11,6 +11,7 @@
 PopUnitText.lua
 PopUnitText_Features.lua
 PopUnitText_UITheme.lua
+PopUnitText_Fonts.lua
 PopUnitText_Snap.lua
 PopUnitText_Layout.lua
 PopUnitText_Formats.lua
@@ -27,8 +28,11 @@ PopUnitText_Events.lua
 PopUnitText_Rebrand.lua
 PopUnitText_ProfilesUI.lua
 PopUnitText_UIWidgets.lua
+PopUnitText_OptionsPreview.lua
+PopUnitText_OptionsFonts.lua
 PopUnitText_OptionsColor.lua
 PopUnitText_Options.lua
+PopUnitText_OptionsArrange.lua
 PopUnitText_OptionsPages.lua
 PopUnitText_OptionsLayout.lua
 PopUnitText_OptionsProfiles.lua

@@ -177,15 +177,7 @@ local function ApplyTextStyle(fontString, style)
     return
   end
 
-  fontString:SetFont(style.fontFile or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", tonumber(style.size) or 12, style.flags or "")
-  local shadow = compiledState.shadow
-  if shadow then
-    fontString:SetShadowOffset(shadow.x, shadow.y)
-    fontString:SetShadowColor(0, 0, 0, shadow.alpha)
-  else
-    fontString:SetShadowOffset(0, 0)
-    fontString:SetShadowColor(0, 0, 0, 0)
-  end
+  ns.Fonts.ApplyStyle(fontString, style, compiledState.profile.hud)
 end
 
 -- SetFormattedText accepts Secret arguments (AllowedWhenTainted); the values
@@ -541,9 +533,18 @@ local function GetActiveSecondaryColorOverride(profile, resourceMode)
     return nil
   end
 
-  local specOverride = GetActiveSpecOverride(profile.secondary.colorSpecOverrides, resourceMode, GetPlayerSpecializationID())
+  local bySpec = profile.secondary.colorSpecOverrides
+  local specID = GetPlayerSpecializationID()
+  local specOverride = GetActiveSpecOverride(bySpec, resourceMode, specID)
   if specOverride then
-    return specOverride
+    return specOverride, specID
+  end
+  if resourceMode == "COMBO_POINTS" then
+    local _, class = UnitClass("player")
+    local classOverride = GetActiveSpecOverride(bySpec, resourceMode, class)
+    if classOverride then
+      return classOverride, class
+    end
   end
 
   local overrides = profile.secondary.colorOverrides
@@ -561,15 +562,15 @@ end
 
 local function GetSecondaryColorPresentation(profile, resourceMode)
   local secondary = profile.secondary or {}
-  local specID = GetPlayerSpecializationID()
-  local override = GetActiveSecondaryColorOverride(profile, resourceMode)
+  local override, overrideKey = GetActiveSecondaryColorOverride(profile, resourceMode)
+  compiledState.secondaryColors = override or secondary
   if override then
     return (
       override.colorMode or secondary.colorMode or "POWER"
     ), (
       override.fixedColor or secondary.fixedColor
     ), (
-      GetCompiledSpecCurve(compiledState.secondaryColorSpecOverrideCurves, resourceMode, specID)
+      GetCompiledSpecCurve(compiledState.secondaryColorSpecOverrideCurves, resourceMode, overrideKey)
         or compiledState.secondaryColorOverrideCurves[resourceMode]
         or compiledState.secondaryColorCurve
     )
@@ -827,7 +828,7 @@ end
 -- Secondary resource
 --------------------------------------------------------------------------------
 
-local function ResolveAutoResource()
+function Addon:ResolveAutoResource()
   local playerClass = select(2, UnitClass("player"))
   local specID = GetPlayerSpecializationID()
   if playerClass == "ROGUE" or playerClass == "DRUID" then
@@ -859,7 +860,7 @@ end
 local function ResolveSecondaryResource(profile)
   local mode = profile.secondary.resourceMode or "AUTO"
   if mode == "AUTO" then
-    mode = ResolveAutoResource()
+    mode = Addon:ResolveAutoResource()
   end
   if not mode then
     return nil
@@ -920,7 +921,13 @@ local function IsSecondaryResourceRelevant(profile, resourceDefinition, mode)
 
   if mode == "COMBO_POINTS" and playerClass == "DRUID" then
     local _, powerToken = UnitPowerType("player")
-    return powerToken == "ENERGY"
+    if powerToken == "ENERGY" then return true end
+    if profile.secondary.showUnspentComboPoints and UnitPowerPercent
+      and Enum and Enum.PowerType and Enum.PowerType.ComboPoints then
+      local curve = ns.Curves.GetUnspentComboAlphaCurve()
+      return curve ~= nil, curve
+    end
+    return false
   end
 
   return true
@@ -936,11 +943,8 @@ local function ShouldShowSecondary(profile)
     return false, nil, nil
   end
 
-  if not IsSecondaryResourceRelevant(profile, resourceDefinition, mode) then
-    return false, resourceDefinition, mode
-  end
-
-  return true, resourceDefinition, mode
+  local relevant, alphaCurve = IsSecondaryResourceRelevant(profile, resourceDefinition, mode)
+  return relevant, resourceDefinition, mode, alphaCurve
 end
 
 local function GetSecondaryFallbackRGB(resourceDefinition)
@@ -992,6 +996,11 @@ local function GetGraphicsMax(resourceDefinition)
   return max or resourceDefinition.defaultMax or DEFAULT_SECONDARY_MAX_VALUE
 end
 
+-- Options only. Never use the live point count to build the editor scale.
+function Addon:GetComboPointMax()
+  return ReadPublicPowerMax(Enum and Enum.PowerType and Enum.PowerType.ComboPoints)
+end
+
 -- Builds the graphics for the active resource and arranges label, number and
 -- graphics as one centered column. Text only keeps the original layout.
 local function LayoutSecondary(profile)
@@ -1013,6 +1022,8 @@ local function LayoutSecondary(profile)
   if maxValue then
     graphics = Graphics.Configure(secondaryFrame, secondary.graphics, {
       max = maxValue,
+      colors = compiledState.secondaryColors,
+      curve = compiledState.activeSecondaryColorCurve,
       amount = resourceDefinition.amount == true,
     })
   else
@@ -1020,7 +1031,7 @@ local function LayoutSecondary(profile)
   end
   compiledState.secondaryGraphics = graphics
   compiledState.graphicsCountCurve = graphics and graphics.fillColorMode == "COUNT"
-    and Graphics.BuildCountCurve(secondary.graphics, graphics.max) or nil
+    and Graphics.BuildCountCurve(compiledState.secondaryColors.breakpoints or secondary.graphics, graphics.max) or nil
 
   local width, height = ElementFrames.ComputeSize(profile, "secondary")
   secondaryLabel:ClearAllPoints()
@@ -1376,6 +1387,16 @@ function Addon:UpdateSecondary(refreshColor)
   end
   local graphics = compiledState.secondaryGraphics
   local test = compiledState.secondaryTest
+  -- Keep power events subscribed even at zero. Never branch on the count
+  -- or the resulting alpha. Placement and synthetic tests stay visible.
+  local alphaCurve = compiledState.secondaryAlphaCurve
+  if alphaCurve then
+    if compiledState.previewSecondary or (graphics and test) then
+      secondaryFrame:SetAlpha(1)
+    else
+      secondaryFrame:SetAlpha(UnitPowerPercent("player", Enum.PowerType.ComboPoints, false, alphaCurve).a)
+    end
+  end
   if graphics and test then
     ShowSecondaryTest(graphics, test)
   else
@@ -1435,6 +1456,20 @@ local function AdvanceSecondaryTest()
   testTick = (testTick + 1) % (steps + TEST_HOLD_TICKS)
   compiledState.secondaryTest = { ratio = math.min(testTick, steps) / steps }
   Addon:UpdateSecondary(true)
+  local window = ns.ui.ConfigWindow
+  if window and window.RefreshSecondaryTest then window:RefreshSecondaryTest() end
+end
+
+-- Only the synthetic timer fraction and the public layout maximum cross
+-- into the preview. No live resource values are read by the editor.
+function Addon:GetSecondaryTestProgress(token)
+  local test = compiledState.secondaryTest
+  if not test then return nil end
+  local definition, graphics = compiledState.secondaryResourceDefinition, compiledState.secondaryGraphics
+  if graphics and definition and definition.powerToken == token then
+    return test.ratio, graphics.max
+  end
+  return test.ratio
 end
 
 function Addon:IsSecondaryTestRunning()
@@ -1506,7 +1541,9 @@ function Addon:RefreshPresentation()
   compiledState.activePlayerPowerCurve = curve
   ApplyTextStyle(pPow, textStyle or profile.player.powerText)
 
-  local showSecondary, resourceDefinition, resourceMode = ShouldShowSecondary(profile)
+  local showSecondary, resourceDefinition, resourceMode, alphaCurve = ShouldShowSecondary(profile)
+  compiledState.secondaryAlphaCurve = alphaCurve
+  secondaryFrame:SetAlpha(1)
   compiledState.showSecondary = showSecondary
   compiledState.secondaryResourceDefinition = resourceDefinition
   compiledState.secondaryColorMode, compiledState.secondaryFixedColor, compiledState.activeSecondaryColorCurve = GetSecondaryColorPresentation(profile, resourceMode)
@@ -1561,16 +1598,14 @@ function Addon:ApplySettings()
   local profile = ns.DB:NormalizeActiveProfile()
   compiledState.profile = profile
   local hud = profile.hud
-  local editing = IsConfigWindowOpen() and hud.locked ~= true
-  if self:IsSecondaryTestRunning() and not IsConfigWindowOpen() then
+  local window = ns.ui.ConfigWindow
+  local arranging = window and window.IsArranging and window:IsArranging()
+  local editing = arranging or (IsConfigWindowOpen() and hud.locked ~= true)
+  if self:IsSecondaryTestRunning() and (not IsConfigWindowOpen()
+      or not Layout.IsEnabled(profile, "secondary") or not Graphics.GetStyle(profile.secondary.graphics)) then
     self:SetSecondaryTest(false)
   end
 
-  compiledState.shadow = hud.fontShadow == true and {
-    x = tonumber(hud.shadowOffsetX) or 1,
-    y = tonumber(hud.shadowOffsetY) or -1,
-    alpha = ns.Clamp(hud.shadowAlpha or 1, 0, 1),
-  } or nil
   compiledState.statusEnabled = hud.statusText == true
   compiledState.statusColor = hud.statusColor
 
@@ -1629,7 +1664,7 @@ function Addon:ApplySettings()
       frames[key]:SetShown(enabled)
     end
   end
-  ElementFrames.ApplyLayout(profile, { editing = editing }, shownByKey)
+  ElementFrames.ApplyLayout(profile, { editing = editing, arranging = arranging }, shownByKey)
 
   ApplyTextStyle(pHP, profile.player.hpText)
   ApplyTextStyle(pAbsorb, profile.player.absorbText)

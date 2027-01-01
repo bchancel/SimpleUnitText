@@ -44,6 +44,11 @@ function methods:SetHeight(height) self.height = height end
 function methods:SetSize(width, height) self.width = width; self.height = height end
 function methods:GetWidth() return (self.width and self.width > 0) and self.width or 760 end
 function methods:GetHeight() return self.height or 0 end
+function methods:SetFont(file, size, flags)
+  self.font = { file, size, flags }
+  return true
+end
+function methods:SetTextColor(...) self.color = { ... } end
 function methods:SetText(text) self.text = text end
 function methods:GetText() return self.text or "" end
 function methods:SetChecked(checked) self.checked = checked and true or false end
@@ -66,6 +71,11 @@ function methods:GetDisabledCheckedTexture() return widget("Texture") end
 function methods:GetThumbTexture() return widget("Texture") end
 function methods:GetRegions() return end
 function methods:GetChildren() return end
+function methods:IsEnabled() return self.enabled ~= false end
+function methods:CreateAnimationGroup() return widget("AnimationGroup") end
+function methods:CreateAnimation() return widget("Translation") end
+function methods:Play() self.playing = true; self.plays = (self.plays or 0) + 1 end
+function methods:Stop() self.playing = false end
 function methods:IsMouseOver() return false end
 function methods:GetName() return self.name end
 function methods:GetObjectType() return self.kind end
@@ -96,10 +106,16 @@ function CreateFrame(kind, name, parent, template)
 end
 
 UIParent = widget("Frame")
+UIParent:SetSize(1600, 900)
+function methods:SetScale(scale) self.scale = scale end
+function methods:GetScale() return self.scale or 1 end
+function methods:GetEffectiveScale() return self:GetScale() end
+function methods:GetCenter() return self:GetWidth() / 2, self:GetHeight() / 2 end
 STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 ChatFontNormal = {}
 UISpecialFrames = {}
 function hooksecurefunc() end
+function CreateColor(...) return { ... } end
 function ToggleDropDownMenu() end
 function InCombatLockdown() return false end
 function UnitClass() return "Rogue", "ROGUE", 4 end
@@ -136,7 +152,7 @@ local ns = {}
 for _, file in ipairs({
   "PopUnitText.lua",
   "PopUnitText_Features.lua",
-  "PopUnitText_UITheme.lua",
+  "PopUnitText_UITheme.lua", "PopUnitText_Fonts.lua",
   "PopUnitText_Snap.lua",
   "PopUnitText_Layout.lua",
   "PopUnitText_Formats.lua",
@@ -157,7 +173,8 @@ ns.RefreshAddon = function() refreshCount = refreshCount + 1 end
 local addonCalls = {}
 ns.Addon = {
   IsSecondaryTestRunning = function(self) return self.testing == true end,
-  SetSecondaryTest = function(self, enabled) self.testing = enabled end,
+  SetSecondaryTest = function(self, enabled) self.testing = enabled; self.progress = enabled and 0 or nil end,
+  GetSecondaryTestProgress = function(self) return self.progress end,
   ResetPositions = function() addonCalls[#addonCalls + 1] = "reset" end,
   DetachElement = function(_, key) addonCalls[#addonCalls + 1] = "detach:" .. key; return true end,
   ResetElementPosition = function(_, key) addonCalls[#addonCalls + 1] = "resetElement:" .. key; return true end,
@@ -243,6 +260,9 @@ local showTargetHP = FindEntry(general, "Show Target Health")
 showTargetHP.control:SetChecked(false)
 showTargetHP.control:Fire("OnClick")
 eq(profile.visibility.showTargetHP, false, "toggle writes profile")
+assert(showTargetHP.control._sutSlide.playing, "click slides toggle knob")
+showTargetHP.control._sutSlide:Fire("OnFinished")
+assert(window.frame.editor.closeButton.Icon, "editor close glyph")
 assert(refreshCount > 0, "toggle refreshes HUD")
 
 -- Sidebar footer shows scope + profile next to the version.
@@ -254,6 +274,39 @@ assert(window.frame.sidebar.version:GetText():find("v", 1, true), "footer keeps 
 local page = window.pages.general
 assert(page.content.width >= 700, "content width from window size: " .. tostring(page.content.width))
 assert(page.activeBody.items[1]._sutLayoutWidth == page.content.width, "grid receives layout width")
+
+-- Resizing and zoom affect the editor only. Screen fitting is temporary.
+local frame, sidebar = window.frame, window.frame.sidebar
+local hudScale = profile.hud.scale
+sidebar.smaller:Fire("OnClick")
+eq(frame:GetScale(), 0.95, "zoom out")
+eq(profile.hud.scale, hudScale, "zoom leaves HUD scale alone")
+local placement = {}
+ns.Anchors.SaveToScreenCenter(frame, placement)
+eq(placement.x, math.floor(frame.width / 2 - 800 / 0.95 + 0.5), "scaled center X")
+eq(placement.y, math.floor(frame.height / 2 - 450 / 0.95 + 0.5), "scaled center Y")
+sidebar.zoom:Fire("OnClick")
+eq(frame:GetScale(), 1, "reset zoom")
+UIParent:SetSize(800, 600)
+frame:Fire("OnEvent", "DISPLAY_SIZE_CHANGED")
+eq(frame:GetScale(), 800 / frame.width, "fit screen")
+UIParent:SetSize(1600, 900)
+frame:Fire("OnEvent", "UI_SCALE_CHANGED")
+eq(frame:GetScale(), 1, "restore preferred zoom")
+page:SetActiveSection("visibility")
+local savedWidth = frame.width
+frame:SetWidth(820)
+window:Refresh()
+eq(page.activeBody.items[1].entries[7].cell.width, math.floor(page.content.width / 2), "odd control keeps first column width")
+local narrow = page.activeBody.items[1].entries[1].cell.width
+assert(narrow >= 280 and narrow < 300, "compact two-column grid")
+frame:SetWidth(1440)
+window:Refresh()
+local wide = page.activeBody.items[1].entries[1].cell.width
+eq(page.activeBody.items[1].entries[7].cell.width, wide, "wide grid keeps last control aligned")
+assert(wide >= 380 and wide < 410, "wide three-column grid")
+frame:SetWidth(savedWidth)
+window:Refresh()
 
 -- Scroll bar hides when the content fits.
 page:UpdateContentHeight()
@@ -271,6 +324,35 @@ combatAlpha.input:Fire("OnEnterPressed")
 eq(profile.visibility.combatAlpha, 0.4, "combat alpha stored as fraction")
 
 general:SetActiveSection("style")
+local preview = frame.editor.preview
+local sharedPath = "Interface\\AddOns\\Example\\Rounded.ttf"
+function LibStub(name)
+  eq(name, "LibSharedMedia-3.0", "optional font library")
+  return { HashTable = function()
+    return { Rounded = sharedPath, Duplicate = "fonts/FRIZQT__.ttf" }
+  end }
+end
+local globalFont = FindEntry(general, "Global Font")
+globalFont.control:Fire("OnClick")
+local picker = Widgets.fontDialog
+eq(#picker.items, 9, "shared media adds one distinct face")
+assert(picker.rows[1].mark.shown and picker.rows[2].mark.shown, "standard and matching face marked")
+picker.search:SetText("ound")
+picker.search:Fire("OnTextChanged")
+eq(#picker.matches, 1, "font name search")
+picker.rows[1]:Fire("OnEnter")
+eq(picker.preview.value.font[1], sharedPath, "try font on hover")
+eq(profile.hud.fontFile, "STANDARD", "hover does not change settings")
+picker.rows[1]:Fire("OnLeave")
+eq(picker.preview.value.font[1], STANDARD_TEXT_FONT, "leave restores sample")
+picker.rows[1]:Fire("OnClick")
+eq(profile.hud.fontFile, sharedPath, "global choice")
+eq(preview.stage.value.font[1], sharedPath, "pinned preview refreshes")
+preview.toggle:Fire("OnClick")
+eq(preview.stage.shown, false, "preview collapsed")
+eq(ns.DB:GetConfigWindowState().previewCollapsed, true, "collapse saved in window state")
+preview.toggle:Fire("OnClick")
+eq(preview.stage.shown, true, "preview restored")
 local shadow = FindEntry(general, "Font Shadow")
 shadow.control:SetChecked(true)
 shadow.control:Fire("OnClick")
@@ -284,6 +366,27 @@ eq(profile.hud.statusText, true, "status text toggle")
 window.frame.editor.lockToggle:SetChecked(true)
 window.frame.editor.lockToggle:Fire("OnClick")
 eq(profile.hud.locked, true, "lock HUD")
+local previousX, previousSecondary = profile.elements.playerHealth.x, profile.secondary.y
+local previousSnap = profile.hud.snap
+frame.editor.arrange:Fire("OnClick")
+assert(window:IsArranging() and window:IsOpen() and not frame:IsShown(), "toolbar replaces window")
+local bar = window.arrangeBar
+profile.elements.playerHealth.x = 901
+profile.secondary.y = 902
+bar.snap:SetChecked(not previousSnap)
+bar.snap:Fire("OnClick")
+eq(profile.hud.snap, not previousSnap, "toolbar snap")
+bar.cancel:Fire("OnClick")
+eq(profile.elements.playerHealth.x, previousX, "cancel restores position")
+eq(profile.secondary.y, previousSecondary, "cancel restores class position")
+eq(profile.hud.snap, previousSnap, "cancel restores snap")
+assert(frame:IsShown() and not bar.guides:IsShown(), "return to editor")
+frame.editor.arrange:Fire("OnClick")
+profile.elements.playerHealth.x = 903
+bar.done:Fire("OnClick")
+eq(profile.elements.playerHealth.x, 903, "commit placement")
+eq(profile.hud.locked, true, "arrangement preserves lock")
+profile.elements.playerHealth.x = previousX
 window.frame.editor.lockToggle:SetChecked(false)
 window.frame.editor.lockToggle:Fire("OnClick")
 eq(profile.hud.locked, false, "unlock HUD")
@@ -376,6 +479,29 @@ eq(profile.elements.targetName.maxWidth, 40, "name width clamps")
 -- Player power override editing goes through the saved override tables.
 window:ShowPage("player")
 local player = window.pages.player
+player:SetActiveSection("health")
+preview.levels[1]:Fire("OnClick")
+eq(preview.stage.value.text, "20", "low sample")
+preview.levels[3]:Fire("OnClick")
+eq(preview.stage.value.text, "100", "full sample")
+preview.levels[2]:Fire("OnClick")
+local healthFont = FindEntry(player, "Font")
+eq(healthFont.control.Text.text, "Default (Rounded)", "inherited font labelled")
+healthFont.control:Fire("OnClick")
+eq(picker.rows[1].choice, "DEFAULT", "section offers inheritance")
+assert(picker.rows[1].mark.shown and picker.rows[3].mark.shown, "default and shared face marked")
+picker.rows[2]:Fire("OnClick")
+eq(preview.stage.value.font[1], STANDARD_TEXT_FONT, "explicit standard overrides global")
+healthFont.control:Fire("OnClick")
+picker.rows[1]:Fire("OnClick")
+eq(preview.stage.value.font[1], sharedPath, "default follows global again")
+local healthSize = FindEntry(player, "Size")
+healthSize.slider:Fire("OnValueChanged", 39, true)
+eq(preview.stage.value.font[2], 39, "preview follows slider before release")
+profile.player.hpColorMode = "FIXED"
+profile.player.hpFixedColor = ns.MakeColor(0.3, 0.4, 0.5, 0.6)
+window:Refresh()
+eq(preview.stage.value.color[4], 0.6, "preview uses fixed opacity")
 player:SetActiveSection("power")
 local powerType = FindEntry(player, "Power Type")
 for _, info in ipairs(OpenMenu(powerType.control)) do
@@ -396,6 +522,7 @@ local powerSize = sizeEntries[2]
 powerSize.input:SetText("30")
 powerSize.input:Fire("OnEnterPressed")
 eq(profile.player.powerOverrides.ENERGY.textStyle.size, 30, "power text size writes override")
+eq(preview.stage.value.font[2], 30, "preview follows selected override")
 
 -- Color mode switch reveals the curve editor and stops stay within limits.
 local colorModes = {}
@@ -417,28 +544,90 @@ eq(profile.elements.playerAbsorb.showHealAbsorb, true, "heal absorb toggle")
 -- Secondary tabs are disabled until the feature is enabled.
 window:ShowPage("secondary")
 local secondary = window.pages.secondary
-secondary:SetActiveSection("color")
+secondary:SetActiveSection("style")
 eq(secondary.activeSectionKey, "general", "disabled tab falls back to general")
 local enable = FindEntry(secondary, "Show Secondary Resource")
 enable.control:SetChecked(true)
 enable.control:Fire("OnClick")
 eq(profile.secondary.enabled, true, "secondary enabled")
+local unspent = FindEntry(secondary, "Show Unspent Points Outside Cat Form")
+local inactive = FindEntry(secondary, "Hide When Inactive / Wrong Form")
+inactive.def.set(true)
+window:Refresh()
+eq(unspent.visible, false, "rogue has no form exception")
+local oldClass = UnitClass
+UnitClass = function() return "Druid", "DRUID", 11 end
+window:Refresh()
+eq(unspent.visible, true, "druid auto combo exception")
+unspent.def.set(true)
+eq(profile.secondary.showUnspentComboPoints, true, "unspent setting stored")
+inactive.def.set(false)
+window:Refresh()
+eq(unspent.visible, false, "exception hidden when inactive rule disabled")
+UnitClass = oldClass
 eq(profile.visibility.showSecondary, true, "secondary visible")
-secondary:SetActiveSection("color")
-eq(secondary.activeSectionKey, "color", "color tab available once enabled")
-
--- Graphics tab: controls follow the chosen style and options.
-secondary:SetActiveSection("graphics")
-eq(secondary.activeSectionKey, "graphics", "graphics tab available once enabled")
+secondary:SetActiveSection("style")
+eq(#secondary.sections, 2, "General and Style only")
+eq(secondary.activeSectionKey, "style", "merged Style tab available")
+eq(frame.editor.layoutButton.shown, true, "secondary shortcut visible")
+local mode = FindEntry(secondary, "Mode")
+local resourceSelector = FindEntry(secondary, "Resource")
+eq(mode.visible, true, "resource color on Style")
+eq(mode.grid, resourceSelector.grid, "resource and mode share a grid")
+eq(mode.divider.shown, true, "mode next to resource by default")
+eq(mode.grid.hint, nil, "no redundant resource hint")
+eq(FindEntry(secondary, "Font").visible, true, "font on Style")
 local graphicsSettings = profile.secondary.graphics
 local function SetGraphics(key, value) graphicsSettings[key] = value; window:Refresh() end
 local style = FindEntry(secondary, "Style")
+eq(style.grid.hint, nil, "no test fill subtext")
 local styleMenu = OpenMenu(style.control)
 eq(#styleMenu, 8, "text and seven graphic styles")
 styleMenu[8].func(styleMenu[8])
 eq(graphicsSettings.style, "ARC", "style saved in the class layer")
+assert(preview.stage.artHeight > 0, "independent graphics preview")
 eq(FindEntry(secondary, "Arc Radius").visible, true, "arc radius shown for the arc")
 eq(FindEntry(secondary, "Width %").visible, false, "orbs keep their shape")
+SetGraphics("style", "ORBS")
+eq(FindEntry(secondary, "Empty Color").cell.width, style.cell.width, "empty color stays compact")
+do
+  local function choose(label, key)
+    for _, info in ipairs(OpenMenu(FindEntry(secondary, label).control)) do
+      if info.value == key then info.func(); return end
+    end
+    error("Missing " .. label .. " option " .. key)
+  end
+  choose("Resource", "COMBO_POINTS")
+  local spec = FindEntry(secondary, "Spec")
+  local filters = OpenMenu(spec.control)
+  eq(filters[2].value, "DRUID", "all druid filter")
+  eq(filters[3].value, "ROGUE", "all rogue filter")
+  local original = ns.DB:GetClassProfile("DRUID")
+  choose("Spec", "DRUID")
+  eq(ns.DB:GetClassProfile("DRUID"), original, "browsing leaves foreign class alone")
+  choose("Mode", "BREAKPOINTS")
+  local druid = ns.DB:GetClassProfile("DRUID").secondary.colorSpecOverrides.COMBO_POINTS.DRUID
+  eq(druid.useBreakpoints, true, "foreign class receives edits")
+  eq(druid.enabled, false, "editing does not enable overrides")
+  eq(FindEntry(secondary, "First Point").visible, true, "fixed breakpoints expose swatches")
+  choose("Change Color", "STEP")
+  choose("Mode", "CURVE")
+  eq(druid.pointBehavior, "STEP", "behavior independent of source")
+  eq(FindEntry(secondary, "First Point").visible, false, "curve hides breakpoints")
+  local curve = mode.grid._sutParentStack.items[2]
+  eq(curve.ticks[2].text, "2 CP  40%", "five point scale")
+  eq(curve.rows[2].points.text, "1.75 / 5 CP", "stop in points")
+  ns.Addon.GetComboPointMax = function() return 7 end
+  choose("Spec", "ROGUE")
+  choose("Mode", "CURVE")
+  eq(curve.ticks[7].text, "7 CP  100%", "uses public cap")
+  choose("Change Color", "COUNT")
+  eq(profile.secondary.colorSpecOverrides.COMBO_POINTS.ROGUE.pointBehavior, "COUNT", "current class edited")
+  choose("Resource", "CHI")
+  eq(spec.def.get(), "ALL", "class filter cleared")
+  choose("Resource", "DEFAULT")
+  ns.Addon.GetComboPointMax = nil
+end
 SetGraphics("style", "BLOCKS")
 eq(FindEntry(secondary, "Arc Radius").visible, false, "arc radius hidden otherwise")
 eq(FindEntry(secondary, "Width %").visible, true, "blocks can stretch")
@@ -448,10 +637,43 @@ eq(FindEntry(secondary, "First Point").visible, true, "fill colors shown when us
 eq(FindEntry(secondary, "Flash Color").visible, false, "flash color hidden while off")
 SetGraphics("flashFull", true)
 eq(FindEntry(secondary, "Flash Color").visible, true, "flash color shown when used")
+preview.toggle:Fire("OnClick")
 FindEntry(secondary, "Preview").control:Fire("OnClick")
 eq(ns.Addon.testing, true, "test fill starts")
 eq(FindEntry(secondary, "Preview").control.Text.text, "Stop Test", "button offers to stop")
 
+eq(preview.stage.shown, true, "test opens collapsed preview")
+eq(preview.stage.value.text, "0", "test starts empty in preview")
+eq(preview.levels[1].enabled, false, "sample controls disabled during test")
+local flash, plays
+for _, region in ipairs(allFrames) do
+  if region.kind == "AnimationGroup" and region.playing then
+    flash, plays = region, region.plays
+  end
+end
+assert(flash, "flash animation playing")
+ns.Addon.progress = 0.4
+window:RefreshSecondaryTest()
+eq(preview.stage.value.text, "2", "test advances preview")
+local updatedBars = 0
+for _, region in ipairs(allFrames) do
+  if region.kind == "StatusBar" and region.shown and region.value == 2 then updatedBars = updatedBars + 1 end
+end
+eq(updatedBars, 10, "five fill and five flash bars receive the test value")
+ns.Addon.progress = 1
+window:RefreshSecondaryTest()
+eq(preview.stage.value.text, "5", "test reaches full in preview")
+eq(flash.plays, plays, "ticks do not restart full animation")
+FindEntry(secondary, "Preview").control:Fire("OnClick")
+eq(preview.stage.value.text, "3", "stop restores manual sample")
+eq(preview.levels[1].enabled, true, "manual sample controls restored")
+FindEntry(secondary, "Preview").control:Fire("OnClick")
+styleMenu[1].func()
+eq(ns.Addon.testing, false, "text only stops hidden test")
+frame.editor.layoutButton:Fire("OnClick")
+eq(window.activePageKey, "layout", "direct navigation to layout")
+eq(window.pages.layout.previewKey(), "secondary", "secondary preselected")
+window:ShowPage("secondary")
 local resource = FindEntry(secondary, "Resource Display")
 for _, info in ipairs(OpenMenu(resource.control)) do
   if info.value == "COMBO_POINTS" then info.func() end
@@ -516,5 +738,23 @@ importBody.items[1].editBox:SetText(payload)
 local importButtons = importBody.items[2].entries[3].control.buttons
 importButtons[1]:Fire("OnClick")
 assert(printed[#printed]:find("imported", 1, true), "import reported: " .. tostring(printed[#printed]))
+
+-- The header follows tab changes even with the preview collapsed.
+eq(frame.editor.layoutButton.shown, false, "no element shortcut on transfer")
+preview.toggle:Fire("OnClick")
+for _, route in ipairs({
+  { "player", "health", "playerHealth" }, { "player", "power", "playerPower" },
+  { "player", "shields", "playerAbsorb" }, { "target", "health", "targetHealth" },
+  { "target", "power", "targetPower" }, { "target", "name", "targetName" },
+  { "secondary", "general", "secondary" },
+}) do
+  window:ShowPage(route[1])
+  window.pages[route[1]]:SetActiveSection(route[2])
+  eq(frame.editor.layoutButton.shown, true, "header shortcut for " .. route[3])
+  frame.editor.layoutButton:Fire("OnClick")
+  eq(window.activePageKey, "layout", "opens layout")
+  eq(window.pages.layout.previewKey(), route[3], "correct element preselected")
+  eq(frame.editor.layoutButton.shown, false, "no duplicate layout button")
+end
 
 io.write("PASS: options window pages, controls, profiles and transfer\n")
